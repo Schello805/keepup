@@ -608,19 +608,26 @@
                     <input name="name" required class="{{ input_classes() }}" placeholder="Produktionsseite" title="Frei wählbarer Name, z. B. Nextcloud, Router oder Produktionsseite.">
                     <p class="field-help text-xs text-slate-500">Wird auf der Karte und in Benachrichtigungen angezeigt.</p>
                 </label>
-                <label class="space-y-1 sm:col-span-1 lg:col-span-2">
-                    <span class="text-sm text-slate-300" title="Ein Monitor kann mehreren Gruppen gleichzeitig zugeordnet werden.">Kategorien / Gruppen</span>
-                    <select id="new-monitor-category-select" name="categories" multiple size="3" class="{{ select_classes() }} h-24" title="Eine oder mehrere vorhandene Gruppen auswählen.">
+                <div class="min-w-0 space-y-1 sm:col-span-1 lg:col-span-2">
+                    <span id="new-category-label" class="text-sm text-slate-300">Kategorien / Gruppen</span>
+                    <details id="new-category-dropdown" class="relative" data-category-dropdown>
+                        <summary class="{{ select_classes() }} flex min-h-[44px] cursor-pointer items-center justify-between gap-2" aria-labelledby="new-category-label new-category-selection">
+                            <span id="new-category-selection" class="truncate">Gruppen auswählen</span>
+                            <span aria-hidden="true">▾</span>
+                        </summary>
+                        <div class="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-white/10 bg-keepup-panel p-2 shadow-panel" role="group" aria-labelledby="new-category-label" data-category-options></div>
+                    </details>
+                    <select id="new-monitor-category-select" name="categories" multiple hidden aria-hidden="true" tabindex="-1">
                         {% for category in summary.categories or [] %}
                             {% if category.key != "__none__" %}
                             <option value="{{ category.label }}">{{ category.label }}</option>
                             {% endif %}
                         {% endfor %}
                     </select>
-                    <input id="new-monitor-category-custom" name="category_custom" class="{{ input_classes() }}" placeholder="Neue Gruppe (optional)" title="Optional zusätzlich eine neue Gruppe anlegen.">
+                    <input id="new-monitor-category-custom" name="category_custom" aria-label="Neue Gruppe" class="{{ input_classes() }}" placeholder="Neue Gruppe (optional)" title="Optional zusätzlich eine neue Gruppe anlegen.">
                     <input id="new-monitor-category" type="hidden" name="category" value="">
-                    <p class="field-help text-xs text-slate-500">Mehrere Gruppen sind möglich. Am PC mit Strg/Cmd auswählen; mobil öffnet sich die Systemauswahl.</p>
-                </label>
+                    <p class="field-help text-xs text-slate-500">Aufklappen und eine oder mehrere Gruppen auswählen.</p>
+                </div>
                 <label class="space-y-1 sm:col-span-2 lg:col-span-2">
                     <span class="text-sm text-slate-300" title="Legt fest, ob KeepUp per HTTP, Ping oder kombiniert prüft.">Typ</span>
                     <select id="new-monitor-type" name="monitor_type" onchange="togglePingTargetField('new')" class="{{ select_classes() }}" title="HTTP/S prüft eine Webseite/API. Ping prüft Host/IP. Kombi prüft beides.">
@@ -710,19 +717,26 @@
                     <input id="edit-monitor-name" name="name" required class="{{ input_classes() }}" title="Frei wählbarer Name, z. B. Nextcloud, Router oder Produktionsseite.">
                     <p class="field-help text-xs text-slate-500">Wird auf der Karte und in Benachrichtigungen angezeigt.</p>
                 </label>
-                <label class="space-y-1 sm:col-span-1 lg:col-span-2">
-                    <span class="text-sm text-slate-300" title="Ein Monitor kann mehreren Gruppen gleichzeitig zugeordnet werden.">Kategorien / Gruppen</span>
-                    <select id="edit-monitor-category-select" name="categories" multiple size="3" class="{{ select_classes() }} h-24" title="Eine oder mehrere vorhandene Gruppen auswählen.">
+                <div class="min-w-0 space-y-1 sm:col-span-1 lg:col-span-2">
+                    <span id="edit-category-label" class="text-sm text-slate-300">Kategorien / Gruppen</span>
+                    <details id="edit-category-dropdown" class="relative" data-category-dropdown>
+                        <summary class="{{ select_classes() }} flex min-h-[44px] cursor-pointer items-center justify-between gap-2" aria-labelledby="edit-category-label edit-category-selection">
+                            <span id="edit-category-selection" class="truncate">Gruppen auswählen</span>
+                            <span aria-hidden="true">▾</span>
+                        </summary>
+                        <div class="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-white/10 bg-keepup-panel p-2 shadow-panel" role="group" aria-labelledby="edit-category-label" data-category-options></div>
+                    </details>
+                    <select id="edit-monitor-category-select" name="categories" multiple hidden aria-hidden="true" tabindex="-1">
                         {% for category in summary.categories or [] %}
                             {% if category.key != "__none__" %}
                             <option value="{{ category.label }}">{{ category.label }}</option>
                             {% endif %}
                         {% endfor %}
                     </select>
-                    <input id="edit-monitor-category-custom" name="category_custom" class="{{ input_classes() }}" placeholder="Neue Gruppe (optional)" title="Optional zusätzlich eine neue Gruppe anlegen.">
+                    <input id="edit-monitor-category-custom" name="category_custom" aria-label="Neue Gruppe" class="{{ input_classes() }}" placeholder="Neue Gruppe (optional)" title="Optional zusätzlich eine neue Gruppe anlegen.">
                     <input id="edit-monitor-category" type="hidden" name="category" value="">
-                    <p class="field-help text-xs text-slate-500">Am PC mit Strg/Cmd mehrere Gruppen wählen; mobil öffnet sich die Systemauswahl.</p>
-                </label>
+                    <p class="field-help text-xs text-slate-500">Aufklappen und eine oder mehrere Gruppen auswählen.</p>
+                </div>
                 <label class="space-y-1 sm:col-span-2 lg:col-span-2">
                     <span class="text-sm text-slate-300" title="Legt fest, ob KeepUp per HTTP, Ping oder kombiniert prüft.">Typ</span>
                     <select id="edit-monitor-type" name="monitor_type" onchange="togglePingTargetField('edit')" class="{{ select_classes() }}" title="HTTP/S prüft eine Webseite/API. Ping prüft Host/IP. Kombi prüft beides.">
@@ -1296,6 +1310,44 @@
             field.classList.toggle("hidden", !select.value.startsWith("ping_http"));
         }
 
+        function renderCategoryDropdown(mode) {
+            const select = document.getElementById(`${mode}-monitor-category-select`);
+            const dropdown = document.getElementById(`${mode}-category-dropdown`);
+            const options = dropdown?.querySelector("[data-category-options]");
+            if (!select || !options) return;
+            options.replaceChildren();
+            [...select.options].forEach((option) => {
+                const label = document.createElement("label");
+                label.className = "flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-100 hover:bg-white/10";
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.checked = option.selected;
+                checkbox.className = "h-4 w-4 shrink-0";
+                checkbox.addEventListener("change", () => {
+                    option.selected = checkbox.checked;
+                    syncCategoryFormValue(mode);
+                });
+                const text = document.createElement("span");
+                text.className = "break-words min-w-0";
+                text.textContent = option.label;
+                label.append(checkbox, text);
+                options.append(label);
+            });
+            if (!select.options.length) {
+                const empty = document.createElement("p");
+                empty.className = "px-3 py-2 text-sm text-slate-400";
+                empty.textContent = "Noch keine Gruppen vorhanden. Unten eine neue Gruppe anlegen.";
+                options.append(empty);
+            }
+            syncCategoryFormValue(mode);
+        }
+
+        document.addEventListener("click", (event) => {
+            document.querySelectorAll("[data-category-dropdown][open]").forEach((dropdown) => {
+                if (!dropdown.contains(event.target)) dropdown.open = false;
+            });
+        });
+
         function setCategoryFormValue(mode, value) {
             const select = document.getElementById(`${mode}-monitor-category-select`);
             const custom = document.getElementById(`${mode}-monitor-category-custom`);
@@ -1306,6 +1358,7 @@
             [...select.options].forEach((option) => { option.selected = values.some((item) => item.toLowerCase() === option.value.toLowerCase()); });
             custom.value = values.find((item) => !known.has(item.toLowerCase())) || "";
             hidden.value = values[0] || "";
+            renderCategoryDropdown(mode);
         }
 
         function syncCategoryFormValue(mode) {
@@ -1315,6 +1368,8 @@
             if (!(select instanceof HTMLSelectElement) || !(custom instanceof HTMLInputElement) || !(hidden instanceof HTMLInputElement)) return "";
             const selected = [...select.selectedOptions].map((option) => option.value.trim()).filter(Boolean);
             hidden.value = selected[0] || custom.value.trim();
+            const label = document.getElementById(`${mode}-category-selection`);
+            if (label) label.textContent = selected.join(", ") || "Gruppen auswählen";
             return hidden.value;
         }
 
@@ -1327,6 +1382,7 @@
                     if ([...select.options].some((option) => option.value.toLowerCase() === label.toLowerCase())) return;
                     select.add(new Option(label, label));
                 });
+                renderCategoryDropdown(mode);
             });
         }
 
@@ -2378,6 +2434,12 @@
         });
         document.addEventListener("keydown", (event) => {
             if (event.key !== "Escape") return;
+            const dropdown = document.querySelector("[data-category-dropdown][open]");
+            if (dropdown) {
+                dropdown.open = false;
+                dropdown.querySelector("summary")?.focus();
+                return;
+            }
             closeAddMonitorPanel();
             closeEditPanel();
             closeFocusMode();
