@@ -608,6 +608,34 @@ def get_monitor_summary() -> dict[str, int]:
         }
 
 
+def _uptime_counts(cursor: sqlite3.Cursor, monitor_ids: list[int], now: datetime) -> dict[int, sqlite3.Row]:
+    """Count complete days from summaries and only read raw checks on the cutoff day."""
+    cutoff = now - timedelta(days=30)
+    placeholders = ", ".join("?" for _ in monitor_ids)
+    rows = cursor.execute(
+        f"""
+        WITH daily AS (
+            SELECT monitor_id, SUM(checks) AS checks_total, SUM(successes) AS up_total,
+                   SUM(CASE WHEN day > ?1 THEN checks ELSE 0 END) AS recent_checks,
+                   SUM(CASE WHEN day > ?1 THEN successes ELSE 0 END) AS recent_up,
+                   MAX(day = ?1) AS has_boundary
+            FROM check_counts_daily
+            WHERE monitor_id IN ({placeholders})
+            GROUP BY monitor_id
+        )
+        SELECT daily.monitor_id, checks_total, up_total,
+               recent_checks + COUNT(c.id) AS checks_30d,
+               recent_up + COUNT(CASE WHEN c.status = 'up' THEN 1 END) AS up_30d
+        FROM daily
+        LEFT JOIN checks c ON daily.has_boundary AND c.monitor_id = daily.monitor_id
+             AND c.checked_at >= ? AND c.checked_at < ?
+        GROUP BY daily.monitor_id
+        """,
+        (cutoff.date().isoformat(), *monitor_ids, cutoff.isoformat(), (cutoff.date() + timedelta(days=1)).isoformat()),
+    )
+    return {row["monitor_id"]: row for row in rows}
+
+
 def list_status_wall_monitors(include_details: bool = True) -> list[dict[str, Any]]:
     """Return wall data without scanning the complete check history."""
     with closing(get_db()) as conn:
@@ -632,22 +660,8 @@ def list_status_wall_monitors(include_details: bool = True) -> list[dict[str, An
                 monitor["uptime_30d"] = None
             return monitors
 
-        cutoff_30d = (datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=30)).isoformat()
         monitor_ids = [int(monitor["id"]) for monitor in monitors]
-        placeholders = ", ".join("?" for _ in monitor_ids)
-        cursor.execute(
-            f"""
-            SELECT
-                monitor_id,
-                SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) AS up_count,
-                COUNT(*) AS check_count
-            FROM checks
-            WHERE monitor_id IN ({placeholders}) AND checked_at >= ?
-            GROUP BY monitor_id
-            """,
-            (*monitor_ids, cutoff_30d),
-        )
-        uptime_rows = {int(row["monitor_id"]): row for row in cursor.fetchall()}
+        uptime_rows = _uptime_counts(cursor, monitor_ids, datetime.now(timezone.utc).replace(microsecond=0))
 
         for monitor in monitors:
             monitor_id = int(monitor["id"])
@@ -663,8 +677,8 @@ def list_status_wall_monitors(include_details: bool = True) -> list[dict[str, An
             )
             monitor["history"] = [row["status"] for row in reversed(cursor.fetchall())]
             uptime_row = uptime_rows.get(monitor_id)
-            check_count = int(uptime_row["check_count"] or 0) if uptime_row else 0
-            up_count = int(uptime_row["up_count"] or 0) if uptime_row else 0
+            check_count = int(uptime_row["checks_30d"] or 0) if uptime_row else 0
+            up_count = int(uptime_row["up_30d"] or 0) if uptime_row else 0
             monitor["uptime_30d"] = round((up_count / check_count) * 100, 1) if check_count else None
 
         return monitors
@@ -768,24 +782,7 @@ def list_monitors(
                 row = cursor.fetchone()
                 target[monitor_id] = row["checked_at"] if row else None
 
-        cutoff_30d = (now_dt - timedelta(days=30)).isoformat()
-        uptime_rollup_map: dict[int, sqlite3.Row] = {}
-        if include_uptime_rollups:
-            cursor.execute(
-                f"""
-                SELECT
-                    monitor_id,
-                    SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) AS up_total,
-                    COUNT(*) AS checks_total,
-                    SUM(CASE WHEN checked_at >= ? AND status = 'up' THEN 1 ELSE 0 END) AS up_30d,
-                    SUM(CASE WHEN checked_at >= ? THEN 1 ELSE 0 END) AS checks_30d
-                FROM checks
-                WHERE monitor_id IN ({placeholders})
-                GROUP BY monitor_id
-                """,
-                (cutoff_30d, cutoff_30d, *resolved_monitor_ids),
-            )
-            uptime_rollup_map = {row["monitor_id"]: row for row in cursor.fetchall()}
+        uptime_rollup_map = _uptime_counts(cursor, resolved_monitor_ids, now_dt) if include_uptime_rollups else {}
 
         incident_rows_by_monitor: dict[int, list[sqlite3.Row]] = {}
         if include_heavy_details:
@@ -1098,41 +1095,26 @@ def get_recent_logs(monitor_id: int, limit: int = 8) -> list[dict[str, Any]]:
 
 
 def get_recent_logs_for_monitors(monitor_ids: list[int], limit: int = 8, window_days: int = 7) -> dict[int, list[dict[str, Any]]]:
-    if not monitor_ids:
-        return {}
-
-    placeholders = ", ".join("?" for _ in monitor_ids)
     grouped_logs: dict[int, list[dict[str, Any]]] = {monitor_id: [] for monitor_id in monitor_ids}
-    cutoff = (datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=max(1, window_days))).isoformat()
+    if not grouped_logs or limit <= 0:
+        return grouped_logs
 
+    cutoff = (datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=max(1, window_days))).isoformat()
+    # The monitor/time index lets each lookup stop at the limit, even with years of history.
     with closing(get_db()) as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            f"""
-            SELECT monitor_id, id, status, response_time, error_msg, error_category, checked_at
-            FROM (
-                SELECT
-                    monitor_id,
-                    id,
-                    status,
-                    response_time,
-                    error_msg,
-                    error_category,
-                    checked_at,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY monitor_id
-                        ORDER BY checked_at DESC, id DESC
-                    ) AS rn
+        conn.execute("BEGIN")
+        for monitor_id in grouped_logs:
+            rows = conn.execute(
+                """
+                SELECT monitor_id, id, status, response_time, error_msg, error_category, checked_at
                 FROM checks
-                WHERE monitor_id IN ({placeholders}) AND checked_at >= ?
+                WHERE monitor_id = ? AND checked_at >= ?
+                ORDER BY checked_at DESC, id DESC
+                LIMIT ?
+                """,
+                (monitor_id, cutoff, limit),
             )
-            WHERE rn <= ?
-            ORDER BY monitor_id ASC, checked_at DESC, id DESC
-            """,
-            (*monitor_ids, cutoff, limit),
-        )
-        for row in cursor.fetchall():
-            grouped_logs[row["monitor_id"]].append(dict(row))
+            grouped_logs[monitor_id] = [dict(row) for row in rows]
 
     return grouped_logs
 

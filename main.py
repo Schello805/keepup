@@ -9,7 +9,7 @@ import os
 import subprocess
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -1774,6 +1774,16 @@ async def run_database_cleanup() -> None:
 async def lifespan(app: FastAPI):
     logger.info("startup")
     init_db()
+    # Keep SQLite's WAL open between requests. Workers still use their own
+    # connections, and this idle connection never holds a read transaction.
+    with closing(get_db()):
+        async with monitor_runtime():
+            yield
+    logger.info("shutdown")
+
+
+@asynccontextmanager
+async def monitor_runtime():
     await init_monitor_runtime()
     asyncio.create_task(ensure_dashboard_cards_cache_refresh(force=True))
     scheduler.add_job(
@@ -1795,10 +1805,11 @@ async def lifespan(app: FastAPI):
             logger.exception("initial_checks_failed")
 
     asyncio.create_task(_run_initial_checks())
-    yield
-    scheduler.shutdown(wait=False)
-    await shutdown_monitor_runtime()
-    logger.info("shutdown")
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
+        await shutdown_monitor_runtime()
 
 
 app = FastAPI(title="KeepUp", lifespan=lifespan)

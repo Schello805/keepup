@@ -47,8 +47,8 @@ class ArchitectureTests(unittest.TestCase):
                 database.init_db()
                 self.assertEqual(database.get_schema_version(), database.CURRENT_SCHEMA_VERSION)
                 with database.get_db() as conn:
-                    count = conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0]
-                self.assertEqual(count, 1)
+                    versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+                self.assertEqual([row[0] for row in versions], list(range(1, database.CURRENT_SCHEMA_VERSION + 1)))
 
     def test_check_retention_cleans_down_monitors_in_small_batches(self):
         with tempfile.TemporaryDirectory() as tmpdir:
