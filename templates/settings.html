@@ -113,7 +113,7 @@
                 {% call accordion_section('settings-general', 'Allgemein', 'Basis-URL, Zeitzone und optionales Wetter für die Status-Wall.', True) %}
                     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                         <label class="space-y-2 lg:col-span-2">
-                            <span class="text-sm text-slate-300">KeepUp URL {{ field_help("Adresse deiner KeepUp-Weboberfläche. Diese URL wird als Öffnen-Link in Telegram-, ntfy- und E-Mail-Benachrichtigungen verwendet.") }}</span>
+                            <span class="text-sm text-slate-300">KeepUp URL {{ field_help("Adresse deiner KeepUp-Weboberfläche für Benachrichtigungen per Telegram und E-Mail.") }}</span>
                             <input name="keepup_base_url" value="{{ settings.keepup_base_url }}" placeholder="http://192.168.1.151:8000" class="{{ input_classes() }}">
                         </label>
                         <label class="space-y-2">
@@ -130,7 +130,7 @@
                             <span class="block text-xs text-slate-500">Optional. Bei mehrdeutigen Namen Ort genauer angeben, z. B. „Neustadt, Bayern“. Leer lassen, um die Wetteranzeige auszublenden.</span>
                         </label>
                     </div>
-                    <p class="mt-3 text-xs text-slate-500">Die KeepUp URL wird in Telegram-, ntfy- und E-Mail-Benachrichtigungen als direkter Link zur Weboberfläche verwendet.</p>
+                    <p class="mt-3 text-xs text-slate-500">Telegram und E-Mail enthalten den Link zur KeepUp-Weboberfläche. ntfy-Meldungen erhalten keinen KeepUp-Link.</p>
                     <p class="mt-2 text-xs text-slate-500">Die Zeitzone steuert die Uhrzeit im Dashboard, in Logs und in allen Benachrichtigungen.</p>
                     <p class="mt-2 text-xs text-slate-500">Für die Wetteranzeige werden Ort und Prognose über Open-Meteo aufgelöst. Es ist kein API-Schlüssel erforderlich.</p>
                 {% endcall %}
@@ -266,7 +266,7 @@
                             <button type="submit" formaction="/settings/test/ntfy-rich" formmethod="post" class="{{ btn_classes('soft') }}">
                                 ntfy Layout testen
                             </button>
-                            <p class="text-sm text-slate-500">Der Layout-Test sendet eine strukturierte ntfy-Nachricht mit Titel, Tags, Priorität und KeepUp-Link.</p>
+                            <p class="text-sm text-slate-500">Der Layout-Test sendet eine ntfy-Nachricht mit Titel, Tags und Priorität.</p>
                         </div>
                     </div>
 

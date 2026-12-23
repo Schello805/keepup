@@ -459,6 +459,8 @@ async def send_batched_status_change_notifications(
 def build_batch_notification_message(
     settings: dict[str, Any],
     items: list[tuple[dict[str, Any], dict[str, Any]]],
+    *,
+    include_app_link: bool = True,
 ) -> tuple[str, str]:
     down_items = [(m, r) for m, r in items if r.get("status") == "down"]
     up_items = [(m, r) for m, r in items if r.get("status") == "up"]
@@ -483,7 +485,7 @@ def build_batch_notification_message(
         category = str(result.get("error_category") or "recovery")
         categories[category] = categories.get(category, 0) + 1
     lines.append("Kategorien: " + ", ".join(f"{key}={value}" for key, value in sorted(categories.items())))
-    app_url = _notification_app_url(settings)
+    app_url = _notification_app_url(settings) if include_app_link else None
     if app_url:
         lines.append("")
         lines.append(f"KeepUp: {app_url}")
@@ -542,7 +544,7 @@ async def send_ntfy_batch_notification(
     settings: dict[str, Any],
     items: list[tuple[dict[str, Any], dict[str, Any]]],
 ) -> None:
-    subject, body = build_batch_notification_message(settings, items)
+    subject, body = build_batch_notification_message(settings, items, include_app_link=False)
     await send_ntfy_text(settings, subject, body, tags="loudspeaker")
 
 async def send_status_change_notifications(monitor: dict[str, Any], result: dict[str, Any]) -> None:
@@ -785,6 +787,8 @@ def build_notification_message(
     settings: dict[str, Any],
     monitor: dict[str, Any],
     result: dict[str, Any],
+    *,
+    include_app_link: bool = True,
 ) -> tuple[str, str]:
     is_recovered = result["status"] == "up"
     title_status = "RECOVERED" if is_recovered else "DOWN"
@@ -794,7 +798,7 @@ def build_notification_message(
     )
     reason = "Wieder erreichbar." if is_recovered else _notification_failure_reason(result)
     checked_at = format_timestamp_for_notification(result["checked_at"], settings.get("app_timezone", "UTC"))
-    app_url = _notification_app_url(settings)
+    app_url = _notification_app_url(settings) if include_app_link else None
     lines = [
         f"{monitor['name']} ist {'wieder erreichbar' if is_recovered else 'nicht erreichbar'}",
         f"Ziel: {monitor['target']} ({_monitor_type_display(monitor)})",
@@ -833,7 +837,7 @@ async def send_test_ntfy_rich_notification(settings: dict[str, Any]) -> None:
             f"Zeit: {checked_at}",
             "Antwortzeit: 42 ms",
             "",
-            "Diese strukturierte ntfy-Nachricht testet Titel, Tags, Priorität, Inhalt und den KeepUp-Öffnen-Link.",
+            "Diese strukturierte ntfy-Nachricht testet Titel, Tags, Priorität und Inhalt.",
         ]
     )
     await send_ntfy_text(
@@ -880,7 +884,7 @@ async def send_ntfy_notification(
     monitor: dict[str, Any],
     result: dict[str, Any],
 ) -> None:
-    subject, body = build_notification_message(settings, monitor, result)
+    subject, body = build_notification_message(settings, monitor, result, include_app_link=False)
     tags = "white_check_mark" if result.get("status") == "up" else "rotating_light"
     await send_ntfy_text(settings, subject, body, tags=tags)
 
@@ -904,11 +908,6 @@ async def send_ntfy_text(
         "Tags": tags,
         "Priority": str(int(settings.get("ntfy_priority") or 3)),
     }
-    app_url = _notification_app_url(settings)
-    if app_url:
-        headers["Click"] = app_url
-        # ntfy action labels are sent as HTTP headers; keep them ASCII-safe for all clients.
-        headers["Actions"] = f"view, KeepUp oeffnen, {app_url}, clear=true"
     token = str(settings.get("ntfy_token") or "").strip()
     username = str(settings.get("ntfy_username") or "").strip()
     password = str(settings.get("ntfy_password") or "")

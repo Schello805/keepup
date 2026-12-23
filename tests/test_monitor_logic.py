@@ -8,7 +8,8 @@ from monitor import (
     _ntfy_target_url,
     check_ping_http_target_raw,
     describe_http_error,
-    send_ntfy_text,
+    send_ntfy_batch_notification,
+    send_ntfy_notification,
     send_test_ntfy_rich_notification,
 )
 
@@ -114,40 +115,34 @@ class NtfyNotificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("strukturierte ntfy-Nachricht", args[2])
         self.assertEqual(kwargs["tags"], "test_tube,sparkles,white_check_mark")
 
-    async def test_ntfy_headers_are_ascii_safe_when_app_link_is_set(self):
+    async def test_ntfy_messages_do_not_open_or_link_to_keepup(self):
         settings = {
             "ntfy_server_url": "https://ntfy.example.test",
             "ntfy_topic": "keepup",
             "ntfy_priority": 3,
             "keepup_base_url": "https://keepup.example.test",
         }
+        monitor = {"name": "Web", "target": "https://web.example.test", "type": "http"}
+        result = {"status": "down", "checked_at": "2026-01-01T00:00:00+00:00"}
+        requests = []
 
-        class FakeResponse:
-            def raise_for_status(self):
-                return None
+        def capture(request):
+            requests.append(request)
+            return httpx.Response(200)
 
-        class FakeClient:
-            last_headers = {}
+        client_class = httpx.AsyncClient
+        with patch("monitor.httpx.AsyncClient", side_effect=lambda **kw: client_class(transport=httpx.MockTransport(capture), **kw)):
+            await send_ntfy_notification(settings, monitor, result)
+            await send_ntfy_batch_notification(settings, [(monitor, result)])
+            await send_test_ntfy_rich_notification(settings)
 
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return None
-
-            async def post(self, *args, **kwargs):
-                FakeClient.last_headers = kwargs["headers"]
-                return FakeResponse()
-
-        with patch("monitor.httpx.AsyncClient", FakeClient):
-            await send_ntfy_text(settings, "KeepUp ntfy Test", "Öffnen bleibt im Body erlaubt.")
-
-        for value in FakeClient.last_headers.values():
-            value.encode("ascii")
-        self.assertIn("KeepUp oeffnen", FakeClient.last_headers["Actions"])
+        self.assertEqual(len(requests), 3)
+        self.assertIn(monitor["target"], requests[0].content.decode())
+        for request in requests:
+            self.assertNotIn("Click", request.headers)
+            self.assertNotIn("Actions", request.headers)
+            self.assertNotIn(settings["keepup_base_url"], request.content.decode())
+            self.assertEqual(request.headers["Priority"], "3")
 
 
 class PingConcurrencyAndStaggerTests(unittest.IsolatedAsyncioTestCase):
