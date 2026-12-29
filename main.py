@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 from urllib.parse import urlencode, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -659,6 +659,7 @@ def build_status_wall_payload(monitors: Optional[list[dict[str, Any]]] = None) -
                     "PING + HTTP" if monitor.get("ping_mode") == "and" else "PING ODER HTTP"
                 ) if monitor.get("ping_enabled") else str(monitor.get("type") or "").upper(),
                 "status": monitor["display_status"],
+                "alert_deferred": bool(monitor.get("alert_deferred")),
                 "response_time": monitor.get("last_response_time"),
                 "last_checked_at": monitor.get("last_checked_at"),
                 "interval": monitor.get("effective_interval"),
@@ -703,7 +704,17 @@ def build_dashboard_cards_payload() -> dict[str, Any]:
     settings = get_settings()
     app_timezone = settings.get("app_timezone", "UTC")
     global_interval_override = max(0, int(settings.get("global_monitor_interval_override") or 0))
+    by_id = {monitor["id"]: monitor for monitor in monitors}
     for monitor in monitors:
+        parent = by_id.get(monitor.get("parent_id"))
+        monitor["parent_name"] = parent["name"] if parent else None
+        seen = set()
+        while parent and parent["id"] not in seen:
+            seen.add(parent["id"])
+            if parent["enabled"] and parent["status"] == "down":
+                monitor["blocked_by"] = parent["name"]
+                break
+            parent = by_id.get(parent.get("parent_id"))
         last_success_raw = monitor.get("last_success_at")
         last_down_raw = monitor.get("last_down_at")
         monitor["display_status"] = "paused" if not monitor.get("enabled", 1) else monitor["status"]
@@ -1173,6 +1184,7 @@ def _humanize_commit_subject(subject: str) -> str:
     normalized = subject.strip().rstrip(".")
     lower = normalized.lower()
     translations = (
+        ("add monitor dependencies, tcp checks and duplication", "Monitore können jetzt von anderen Monitoren abhängen, TCP-Ports prüfen und als Vorlage für eine Kopie dienen."),
         ("build and commit updated static keepup css", "Das kompilierte CSS-Bundle für das Dashboard wurde aktualisiert und synchronisiert."),
         ("fix mobile pull to refresh initial visibility and guard middle click", "Der Pull-to-Refresh-Hinweis auf Mobilgeräten bleibt im Ruhezustand vollständig ausgeblendet und erscheint nur bei aktiver Wischgeste. Ein Klick auf das Mausrad dreht Karten nicht mehr versehentlich um."),
         ("add ping semaphore staggered startup pull to refresh and incremental vacuum", "Ping-Checks sind jetzt durch eine Lastbegrenzung geschützt, der App-Start staffelt Initialprüfungen und SQLite nutzt inkrementelles Auto-Vacuum mit WAL-Truncate. Das mobile Dashboard unterstützt Pull-to-Refresh per Wischgeste."),
@@ -1538,7 +1550,7 @@ def handle_scheduler_job_executed(event: Any) -> None:
     if (
         str(getattr(event, "job_id", "")).startswith("monitor-")
         and isinstance(result, dict)
-        and result.get("status_changed")
+        and (result.get("status_changed") or result.get("notify"))
     ):
         try:
             invalidate_monitor_detail_cache(int(str(event.job_id).removeprefix("monitor-")))
@@ -2099,57 +2111,12 @@ async def create_monitor_route(
     timeout: int = Form(...),
     expected_text: str = Form(""),
     forbidden_text: str = Form(""),
+    parent_id: Annotated[Optional[int], Form()] = None,
 ) -> Response:
-    if monitor_type not in {"http", "ping", "ping_http", "ping_http_or", "ping_http_and"}:
-        raise HTTPException(status_code=400, detail="Unsupported monitor type")
-    if http_method not in {"GET", "HEAD"}:
-        raise HTTPException(status_code=400, detail="Unsupported HTTP method")
-    target = normalize_monitor_target(monitor_type, target)
-    is_combo = is_combo_monitor_type(monitor_type)
-    ping_mode = combo_ping_mode(monitor_type)
-    accept = (request.headers.get("accept") or "").lower()
-    if is_combo and not ping_target.strip() and not urlparse(target).hostname:
-        if "application/json" in accept:
-            return JSONResponse(
-                {"ok": False, "message": "Für PING/HTTP-Kombi bitte eine gültige HTTP-URL oder ein Ping-Ziel angeben."},
-                status_code=400,
-            )
-        return flash_redirect("/", "Für PING/HTTP-Kombi bitte eine gültige HTTP-URL oder ein Ping-Ziel angeben.", "error")
-    created_monitor = monitor_service.create(
-        name=name,
-        category=category,
-        monitor_type="http" if is_combo else monitor_type,
-        target=target,
-        ping_enabled=is_combo,
-        ping_mode=ping_mode,
-        ping_target=ping_target,
-        http_method=http_method,
-        retry_count=max(0, min(5, retry_count)),
-        interval=max(10, interval),
-        timeout=max(2, timeout),
-        expected_text=expected_text,
-        forbidden_text=forbidden_text,
-        categories=[*categories, category_custom],
+    return await _save_monitor(
+        request, None, name, category, categories, category_custom, monitor_type, target,
+        ping_target, http_method, retry_count, interval, timeout, expected_text, forbidden_text, parent_id,
     )
-    monitor_id = int(created_monitor["id"])
-    if "application/json" in accept:
-        return JSONResponse(
-            {
-                "ok": True,
-                "id": monitor_id,
-                "name": name.strip(),
-                "category": created_monitor.get("category", ""),
-                "categories": created_monitor.get("categories", []),
-                "target": target,
-                "ping_target": ping_target.strip(),
-                "monitor_type": "http" if is_combo else monitor_type,
-                "type_label": ("PING + HTTP" if ping_mode == "and" else "PING oder HTTP") if is_combo else monitor_type.upper(),
-                "interval": max(10, interval),
-                "created_at": created_monitor.get("created_at"),
-                "message": "Monitor wurde angelegt. Der erste Check läuft im Hintergrund.",
-            }
-        )
-    return flash_redirect("/", "Monitor wurde angelegt. Der erste Check läuft im Hintergrund.")
 
 
 @app.post("/monitors/{monitor_id}/edit")
@@ -2169,62 +2136,65 @@ async def edit_monitor_route(
     timeout: int = Form(...),
     expected_text: str = Form(""),
     forbidden_text: str = Form(""),
+    parent_id: Annotated[Optional[int], Form()] = None,
 ) -> Response:
     monitor = monitor_repository.get(monitor_id)
     if not monitor:
         raise HTTPException(status_code=404, detail="Monitor not found")
-    if monitor_type not in {"http", "ping", "ping_http", "ping_http_or", "ping_http_and"}:
+    return await _save_monitor(
+        request, monitor_id, name, category, categories, category_custom, monitor_type, target,
+        ping_target, http_method, retry_count, interval, timeout, expected_text, forbidden_text, parent_id,
+    )
+
+
+async def _save_monitor(
+    request: Request, monitor_id: Optional[int], name: str, category: str, categories: list[str],
+    category_custom: str, monitor_type: str, target: str, ping_target: str, http_method: str,
+    retry_count: int, interval: int, timeout: int, expected_text: str, forbidden_text: str,
+    parent_id: Optional[int],
+) -> Response:
+    if monitor_type not in {"http", "ping", "tcp", "ping_http", "ping_http_or", "ping_http_and"}:
         raise HTTPException(status_code=400, detail="Unsupported monitor type")
     if http_method not in {"GET", "HEAD"}:
         raise HTTPException(status_code=400, detail="Unsupported HTTP method")
-    target = normalize_monitor_target(monitor_type, target)
     is_combo = is_combo_monitor_type(monitor_type)
     ping_mode = combo_ping_mode(monitor_type)
-    accept = (request.headers.get("accept") or "").lower()
-    if is_combo and not ping_target.strip() and not urlparse(target).hostname:
-        if "application/json" in accept:
-            return JSONResponse(
-                {"ok": False, "message": "Für PING/HTTP-Kombi bitte eine gültige HTTP-URL oder ein Ping-Ziel angeben."},
-                status_code=400,
-            )
-        return flash_redirect("/", "Für PING/HTTP-Kombi bitte eine gültige HTTP-URL oder ein Ping-Ziel angeben.", "error")
-
-    updated_monitor = monitor_service.update(
-        monitor_id=monitor_id,
-        name=name,
-        category=category,
-        monitor_type="http" if is_combo else monitor_type,
-        target=target,
-        ping_enabled=is_combo,
-        ping_mode=ping_mode,
-        ping_target=ping_target,
-        http_method=http_method,
-        retry_count=max(0, min(5, retry_count)),
-        interval=max(10, interval),
-        timeout=max(2, timeout),
-        expected_text=expected_text,
-        forbidden_text=forbidden_text,
-        categories=[*categories, category_custom],
-    )
-    if "application/json" in accept:
-        return JSONResponse(
-            {
-                "ok": True,
-                "id": monitor_id,
-                "name": name.strip(),
-                "category": updated_monitor.get("category", ""),
-                "categories": updated_monitor.get("categories", []),
-                "target": target,
-                "ping_target": ping_target.strip(),
-                "monitor_type": "http" if is_combo else monitor_type,
-                "type_label": ("PING + HTTP" if ping_mode == "and" else "PING oder HTTP") if is_combo else monitor_type.upper(),
-                "interval": max(10, interval),
-                "created_at": monitor.get("created_at"),
-                "message": "Monitor wurde aktualisiert. Der Check läuft im Hintergrund.",
-            }
+    wants_json = "application/json" in (request.headers.get("accept") or "").lower()
+    creating = monitor_id is None
+    try:
+        target = normalize_monitor_target(monitor_type, target)
+        if is_combo and not ping_target.strip() and not urlparse(target).hostname:
+            raise ValueError("Für PING/HTTP-Kombi bitte eine gültige HTTP-URL oder ein Ping-Ziel angeben.")
+        values = dict(
+            name=name, category=category, categories=[*categories, category_custom],
+            monitor_type="http" if is_combo else monitor_type, target=target,
+            ping_enabled=is_combo, ping_mode=ping_mode, ping_target=ping_target if is_combo else "",
+            http_method=http_method, retry_count=max(0, min(5, retry_count)),
+            interval=max(10, interval), timeout=max(2, timeout),
+            expected_text=expected_text, forbidden_text=forbidden_text, parent_id=parent_id,
         )
-    await asyncio.to_thread(get_dashboard_cards_html, True)
-    return flash_redirect("/", "Monitor wurde aktualisiert.")
+        saved = monitor_service.create(**values) if creating else monitor_service.update(monitor_id, **values)
+    except ValueError as exc:
+        if wants_json:
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+        return flash_redirect("/", str(exc), "error")
+
+    message = ("Monitor wurde angelegt. Der erste Check läuft im Hintergrund." if creating
+               else "Monitor wurde aktualisiert. Der Check läuft im Hintergrund.")
+    if wants_json:
+        fields = ("id", "name", "category", "categories", "target", "ping_target", "ping_enabled",
+                  "http_method", "retry_count", "interval", "timeout", "expected_text", "forbidden_text",
+                  "parent_id", "created_at")
+        return JSONResponse({
+            **{key: saved.get(key) for key in fields},
+            "ok": True,
+            "monitor_type": ("ping_http_" + ping_mode) if is_combo else monitor_type,
+            "type_label": ("PING + HTTP" if ping_mode == "and" else "PING oder HTTP") if is_combo else monitor_type.upper(),
+            "message": message,
+        })
+    if not creating:
+        await asyncio.to_thread(get_dashboard_cards_html, True)
+    return flash_redirect("/", message)
 
 
 @app.post("/monitors/{monitor_id}/toggle")
@@ -2626,7 +2596,10 @@ async def import_configuration(request: Request, file: UploadFile = File(...)) -
     except json.JSONDecodeError as exc:
         return flash_redirect("/settings", f"Ungültige JSON-Datei: {exc}", "error")
 
-    await asyncio.to_thread(import_backup, payload)
+    try:
+        await asyncio.to_thread(import_backup, payload)
+    except ValueError as exc:
+        return flash_redirect("/settings", f"Backup konnte nicht importiert werden. {exc}", "error")
     invalidate_monitor_detail_cache()
     reschedule_monitor_jobs(scheduler)
     mark_dashboard_cards_cache_stale()

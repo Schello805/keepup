@@ -49,7 +49,32 @@ def _daily_check_counts(cursor: sqlite3.Cursor) -> None:
     """)
 
 
-MIGRATIONS: tuple[tuple[int, Migration], ...] = ((1, _baseline), (2, _daily_check_counts))
+def _monitor_dependencies_and_tcp(cursor: sqlite3.Cursor) -> None:
+    # SQLite cannot widen a column CHECK in place. Keep IDs, all existing
+    # columns and the AUTOINCREMENT high-water mark, including deleted IDs.
+    schema = cursor.execute("SELECT sql FROM sqlite_master WHERE name = 'monitors'").fetchone()[0]
+    old_check = "CHECK(type IN ('http', 'ping'))"
+    if old_check in schema:
+        sequence = cursor.execute("SELECT seq FROM sqlite_sequence WHERE name = 'monitors'").fetchone()
+        new_schema = schema[schema.index("("):].replace(old_check, "CHECK(type IN ('http', 'ping', 'tcp'))")
+        cursor.execute("CREATE TABLE monitors_new " + new_schema)
+        cursor.execute("INSERT INTO monitors_new SELECT * FROM monitors")
+        cursor.execute("DROP TABLE monitors")
+        cursor.execute("ALTER TABLE monitors_new RENAME TO monitors")
+        if sequence:
+            cursor.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'monitors'", (sequence[0],))
+    cursor.execute("ALTER TABLE monitors ADD COLUMN parent_id INTEGER REFERENCES monitors(id) ON DELETE SET NULL")
+    cursor.execute("ALTER TABLE monitors ADD COLUMN alert_deferred INTEGER NOT NULL DEFAULT 0")
+    cursor.execute("CREATE INDEX idx_monitors_parent ON monitors(parent_id)")
+    if cursor.execute("PRAGMA foreign_key_check").fetchone():
+        raise sqlite3.IntegrityError("Ungültige Verknüpfungen nach der Monitor-Migration.")
+
+
+MIGRATIONS: tuple[tuple[int, Migration], ...] = (
+    (1, _baseline),
+    (2, _daily_check_counts),
+    (3, _monitor_dependencies_and_tcp),
+)
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 

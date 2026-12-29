@@ -1,5 +1,24 @@
 {% from "_shared.html" import render_page_header, btn_classes, panel_classes, status_dot_classes, status_pill_classes, input_classes, select_classes, render_toast, render_footer %}
 
+{% macro dependency_field() -%}
+                <label class="min-w-0 space-y-1 sm:col-span-2 lg:col-span-3">
+                    <span class="text-sm text-slate-300">Abhängig von</span>
+                    <select name="parent_id" class="{{ select_classes() }}">
+                        <option value="">Keine Abhängigkeit</option>
+                    </select>
+                    <span class="block text-xs text-slate-400">Bei Ausfall des übergeordneten Monitors laufen Checks ohne Folgealarm weiter.</span>
+                </label>
+{%- endmacro %}
+
+{% macro duplicate_button() -%}
+                            <button type="button" onclick="duplicateMonitor(this)" aria-label="Monitor duplizieren" title="Monitor duplizieren" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-100 transition hover:bg-sky-500/25 cursor-pointer">
+                                <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                                    <rect x="8" y="8" width="13" height="13" rx="2"/>
+                                    <path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/>
+                                </svg>
+                            </button>
+{%- endmacro %}
+
 {% macro render_dashboard_top(summary, active_page) -%}
     <div class="space-y-3">
         <div class="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-slate-400 md:flex-row md:items-center md:justify-between">
@@ -219,7 +238,7 @@
             {% set monitor_categories = monitor.categories or ([monitor.category|trim] if monitor.category else []) %}
             {% set category_label = monitor_categories|join(' ') %}
             {% set category_keys = monitor_categories|map('lower')|join('|') %}
-            <article data-monitor-status="{{ status }}" data-monitor-category="{{ monitor_categories[0]|lower if monitor_categories else '__none__' }}" data-monitor-categories="|{{ category_keys }}|" data-monitor-search="{{ (monitor.name ~ ' ' ~ category_label ~ ' ' ~ monitor.target ~ ' ' ~ (monitor.ping_target or ''))|lower }}" data-monitor-name="{{ monitor.name|lower }}" data-monitor-response-time="{{ monitor.last_response_time if monitor.last_response_time is not none else -1 }}" data-monitor-uptime="{{ monitor.uptime_percentage if monitor.uptime_percentage is not none else -1 }}" data-monitor-created="{{ monitor.created_at or monitor.id }}" data-monitor-status-rank="{{ 0 if status == 'down' else 1 if status == 'unknown' else 2 if status == 'paused' else 3 }}" data-monitor-order="{{ loop.index0 }}" data-monitor-id="{{ monitor.id }}" class="monitor-card perspective-1000 flex min-w-0 cursor-pointer transition duration-500" onclick="handleMonitorCardClick(event, '{{ monitor.id }}')">
+            <article data-alert-deferred="{{ 1 if monitor.alert_deferred else 0 }}" data-monitor-status="{{ status }}" data-monitor-category="{{ monitor_categories[0]|lower if monitor_categories else '__none__' }}" data-monitor-categories="|{{ category_keys }}|" data-monitor-search="{{ (monitor.name ~ ' ' ~ category_label ~ ' ' ~ monitor.target ~ ' ' ~ (monitor.ping_target or ''))|lower }}" data-monitor-name="{{ monitor.name|lower }}" data-monitor-response-time="{{ monitor.last_response_time if monitor.last_response_time is not none else -1 }}" data-monitor-uptime="{{ monitor.uptime_percentage if monitor.uptime_percentage is not none else -1 }}" data-monitor-created="{{ monitor.created_at or monitor.id }}" data-monitor-status-rank="{{ 0 if status == 'down' else 1 if status == 'unknown' else 2 if status == 'paused' else 3 }}" data-monitor-order="{{ loop.index0 }}" data-monitor-id="{{ monitor.id }}" class="monitor-card perspective-1000 flex min-w-0 cursor-pointer transition duration-500" onclick="handleMonitorCardClick(event, '{{ monitor.id }}')">
                 <div id="card-inner-{{ monitor.id }}" class="relative flex min-w-0 w-full flex-1 transition-transform duration-500 preserve-3d">
                     <div class="card-front backface-hidden w-full h-full flex flex-col rounded-3xl border {{ card_classes }} p-3 shadow-panel card-sheen">
                         <div class="flex items-start justify-between gap-3 flex-shrink-0">
@@ -234,6 +253,11 @@
                                 </div>
                                 {% else %}
                                 <div class="mb-1.5 hidden max-w-full flex-wrap gap-1 category-chips-container"></div>
+                                {% endif %}
+                                {% if monitor.parent_name %}
+                                <p class="mb-1 truncate text-xs {{ 'text-amber-200' if monitor.blocked_by else 'text-sky-200' }}" title="Abhängig von {{ monitor.parent_name }}">
+                                    {% if monitor.blocked_by %}Folgealarme aus · {{ monitor.blocked_by }} offline{% else %}Abhängig von {{ monitor.parent_name }}{% endif %}
+                                </p>
                                 {% endif %}
                                 <h3 class="truncate text-xl font-semibold">{{ monitor.name }}</h3>
                                 <p class="truncate text-sm text-slate-400">{{ monitor.target }}</p>
@@ -358,10 +382,11 @@
                                     <span class="sr-only">{% if monitor.enabled %}Pausieren{% else %}Fortsetzen{% endif %}</span>
                                 </button>
                             </form>
-                            <button type="button" data-monitor-id="{{ monitor.id }}" data-monitor-name="{{ monitor.name }}" data-monitor-category="{{ monitor.category or '' }}" data-monitor-categories='{{ monitor_categories|tojson|forceescape }}' data-monitor-type="{{ 'ping_http_and' if monitor.ping_enabled and monitor.ping_mode == 'and' else 'ping_http_or' if monitor.ping_enabled else monitor.type }}" data-monitor-target="{{ monitor.target }}" data-monitor-ping-target="{{ monitor.ping_target or '' }}" data-monitor-http-method="{{ monitor.http_method or 'GET' }}" data-monitor-retry-count="{{ monitor.retry_count if monitor.retry_count is not none else 2 }}" data-monitor-interval="{{ monitor.interval }}" data-monitor-timeout="{{ monitor.timeout }}" data-monitor-expected-text="{{ monitor.expected_text or '' }}" data-monitor-forbidden-text="{{ monitor.forbidden_text or '' }}" onclick="openEditPanel(this)" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-100 transition hover:bg-sky-500/25 cursor-pointer">
+                            <button type="button" data-monitor-id="{{ monitor.id }}" data-monitor-parent-id="{{ monitor.parent_id or '' }}" data-monitor-name="{{ monitor.name }}" data-monitor-category="{{ monitor.category or '' }}" data-monitor-categories='{{ monitor_categories|tojson|forceescape }}' data-monitor-type="{{ 'ping_http_and' if monitor.ping_enabled and monitor.ping_mode == 'and' else 'ping_http_or' if monitor.ping_enabled else monitor.type }}" data-monitor-target="{{ monitor.target }}" data-monitor-ping-target="{{ monitor.ping_target or '' }}" data-monitor-http-method="{{ monitor.http_method or 'GET' }}" data-monitor-retry-count="{{ monitor.retry_count if monitor.retry_count is not none else 2 }}" data-monitor-interval="{{ monitor.interval }}" data-monitor-timeout="{{ monitor.timeout }}" data-monitor-expected-text="{{ monitor.expected_text or '' }}" data-monitor-forbidden-text="{{ monitor.forbidden_text or '' }}" onclick="openEditPanel(this)" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-100 transition hover:bg-sky-500/25 cursor-pointer">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.86 3.49 3.65 3.65M18.27 2.08a2 2 0 0 1 2.83 2.83L7.5 18.5 3 19.5l1-4.5L18.27 2.08Z"/></svg>
                                 <span class="sr-only">Bearbeiten</span>
                             </button>
+                            {{ duplicate_button() }}
                             <button type="button" onclick="flipCard('card-inner-{{ monitor.id }}')" aria-label="Details anzeigen" title="Details" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-slate-100 transition hover:bg-white/15 cursor-pointer">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5s8.268 2.943 9.542 7c-1.274 4.057-5.065 7-9.542 7S3.732 16.057 2.458 12Z"/>
@@ -462,6 +487,7 @@
             padding-right: 0.75rem;
             font-size: 0.875rem;
         }
+        .monitor-modal [hidden] { display: none !important; }
         .monitor-modal .field-help {
             display: none;
         }
@@ -629,20 +655,22 @@
                     <p class="field-help text-xs text-slate-500">Aufklappen und eine oder mehrere Gruppen auswählen.</p>
                 </div>
                 <label class="space-y-1 sm:col-span-2 lg:col-span-2">
-                    <span class="text-sm text-slate-300" title="Legt fest, ob KeepUp per HTTP, Ping oder kombiniert prüft.">Typ</span>
-                    <select id="new-monitor-type" name="monitor_type" onchange="togglePingTargetField('new')" class="{{ select_classes() }}" title="HTTP/S prüft eine Webseite/API. Ping prüft Host/IP. Kombi prüft beides.">
+                    <span class="text-sm text-slate-300" title="Prüfmethode für diesen Monitor.">Typ</span>
+                    <select id="new-monitor-type" name="monitor_type" onchange="syncMonitorTypeFields('new')" class="{{ select_classes() }}" title="HTTP/S prüft eine Webseite/API. Ping prüft Host/IP. TCP prüft einen Port. Kombi prüft Ping und HTTP.">
                         <option value="http">HTTP/S</option>
                         <option value="ping">Ping (IP/Host)</option>
+                        <option value="tcp">TCP-Port</option>
                         <option value="ping_http_or">PING oder HTTP</option>
                         <option value="ping_http_and">PING + HTTP</option>
                     </select>
                     <p class="field-help text-xs text-slate-500">`oder` ist robust: ein erfolgreicher Weg reicht. `+` ist streng: beide Wege müssen erfolgreich sein.</p>
                 </label>
-                <label class="space-y-1 sm:col-span-2 lg:col-span-6">
-                    <span class="text-sm text-slate-300" title="Das Hauptziel des Monitors. Bei HTTP/Kombi eine URL, bei Ping eine IP oder ein Hostname.">Ziel</span>
-                    <input name="target" required class="{{ input_classes() }}" placeholder="https://example.com oder 1.1.1.1" title="HTTP/S: URL wie https://example.com. Ping: IP oder Hostname. Bei HTTP/Kombi ergänzt KeepUp https:// automatisch, wenn kein Schema angegeben ist.">
-                    <p class="field-help text-xs text-slate-500">HTTP/S oder Kombi: URL. Ping: IP-Adresse oder Hostname.</p>
+                <label class="min-w-0 space-y-1 sm:col-span-2 lg:col-span-3">
+                    <span data-target-label class="text-sm text-slate-300">Ziel</span>
+                    <input name="target" required class="{{ input_classes() }}" placeholder="https://example.com oder 1.1.1.1">
+                    <span data-target-help class="block text-xs text-slate-400"></span>
                 </label>
+                {{ dependency_field() }}
                 <label id="new-ping-target-field" class="hidden space-y-1 sm:col-span-2 lg:col-span-6">
                     <span class="text-sm text-slate-300" title="Optionales separates Ziel für den Ping-Teil eines Kombi-Monitors.">Ping-Ziel (optional)</span>
                     <input name="ping_target" class="{{ input_classes() }}" placeholder="z. B. 192.168.1.7; leer = Hostname aus der HTTP-URL" title="Optional: IP oder Hostname, den KeepUp per Ping prüft. Leer lassen, wenn der Hostname aus der HTTP-URL verwendet werden soll.">
@@ -650,7 +678,7 @@
                 </label>
                 <label class="space-y-1">
                     <span class="text-sm text-slate-300" title="Abstand zwischen zwei automatischen Prüfungen in Sekunden.">Intervall (s)</span>
-                    <input type="number" min="10" step="10" name="interval" value="{{ settings.default_monitor_interval or 60 }}" class="{{ input_classes() }}" title="Wie oft KeepUp diesen Monitor automatisch prüft. Kürzere Intervalle erzeugen mehr Last.">
+                    <input type="number" min="10" step="1" name="interval" value="{{ settings.default_monitor_interval or 60 }}" class="{{ input_classes() }}" title="Wie oft KeepUp diesen Monitor automatisch prüft. Kürzere Intervalle erzeugen mehr Last.">
                     <p class="field-help text-xs text-slate-500">Empfohlen: 60 Sekunden oder höher, besonders auf Raspberry Pi.</p>
                 </label>
                 <label class="space-y-1">
@@ -666,7 +694,7 @@
                     <input type="number" min="0" max="5" step="1" name="retry_count" value="2" class="{{ input_classes() }}" title="Anzahl direkter Wiederholungen nach einem Fehler, bevor der Check als fehlgeschlagen gilt.">
                     <p class="field-help text-xs text-slate-500">Hilft gegen kurze Wackler. 2 ist ein guter Standard.</p>
                 </label>
-                <label class="field-help space-y-1 sm:col-span-2 lg:col-span-6">
+                <label data-http-only class="field-help space-y-1 sm:col-span-2 lg:col-span-6">
                     <p class="field-help text-xs text-slate-500">`HEAD` ist für viele Webseiten schonender. `Retries` steuert, wie oft KeepUp nach einem HTTP- oder Ping-Fehler direkt erneut prüft.</p>
                 </label>
                 <label class="space-y-1">
@@ -684,7 +712,7 @@
                     <input name="forbidden_text" class="{{ input_classes() }}" placeholder="z. B. Bad Gateway" title="Optional: Wenn dieser Text in der Serverantwort vorkommt, wird der Monitor als DOWN gewertet.">
                     <p class="field-help text-xs text-slate-500">Gut für Fehlerseiten wie `Bad Gateway` oder Wartungsseiten.</p>
                 </label>
-                <div class="field-help sm:col-span-2 lg:col-span-6 rounded-2xl border border-amber-300/20 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-100/90">
+                <div data-http-only class="field-help sm:col-span-2 lg:col-span-6 rounded-2xl border border-amber-300/20 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-100/90">
                     Inhalt-Regeln prüfen nur den HTML-Rohtext der Serverantwort. KeepUp führt kein JavaScript aus und klickt keine Cookie-, Login- oder Start-Modals weg. Für reine Erreichbarkeit diese Felder leer lassen.
                 </div>
                 <button type="submit" class="{{ btn_classes('primary') }} sm:col-span-2 lg:col-span-6">
@@ -738,20 +766,22 @@
                     <p class="field-help text-xs text-slate-500">Aufklappen und eine oder mehrere Gruppen auswählen.</p>
                 </div>
                 <label class="space-y-1 sm:col-span-2 lg:col-span-2">
-                    <span class="text-sm text-slate-300" title="Legt fest, ob KeepUp per HTTP, Ping oder kombiniert prüft.">Typ</span>
-                    <select id="edit-monitor-type" name="monitor_type" onchange="togglePingTargetField('edit')" class="{{ select_classes() }}" title="HTTP/S prüft eine Webseite/API. Ping prüft Host/IP. Kombi prüft beides.">
+                    <span class="text-sm text-slate-300" title="Prüfmethode für diesen Monitor.">Typ</span>
+                    <select id="edit-monitor-type" name="monitor_type" onchange="syncMonitorTypeFields('edit')" class="{{ select_classes() }}" title="HTTP/S prüft eine Webseite/API. Ping prüft Host/IP. TCP prüft einen Port. Kombi prüft Ping und HTTP.">
                         <option value="http">HTTP/S</option>
                         <option value="ping">Ping (IP/Host)</option>
+                        <option value="tcp">TCP-Port</option>
                         <option value="ping_http_or">PING oder HTTP</option>
                         <option value="ping_http_and">PING + HTTP</option>
                     </select>
                     <p class="field-help text-xs text-slate-500">`oder` ist robust: ein erfolgreicher Weg reicht. `+` ist streng: beide Wege müssen erfolgreich sein.</p>
                 </label>
-                <label class="space-y-1 sm:col-span-2 lg:col-span-6">
-                    <span class="text-sm text-slate-300" title="Das Hauptziel des Monitors. Bei HTTP/Kombi eine URL, bei Ping eine IP oder ein Hostname.">Ziel</span>
-                    <input id="edit-monitor-target" name="target" required class="{{ input_classes() }}" title="HTTP/S: URL wie https://example.com. Ping: IP oder Hostname. Bei HTTP/Kombi ergänzt KeepUp https:// automatisch, wenn kein Schema angegeben ist.">
-                    <p class="field-help text-xs text-slate-500">HTTP/S oder Kombi: URL. Ping: IP-Adresse oder Hostname.</p>
+                <label class="min-w-0 space-y-1 sm:col-span-2 lg:col-span-3">
+                    <span data-target-label class="text-sm text-slate-300">Ziel</span>
+                    <input id="edit-monitor-target" name="target" required class="{{ input_classes() }}">
+                    <span data-target-help class="block text-xs text-slate-400"></span>
                 </label>
+                {{ dependency_field() }}
                 <label id="edit-ping-target-field" class="hidden space-y-1 sm:col-span-2 lg:col-span-6">
                     <span class="text-sm text-slate-300" title="Optionales separates Ziel für den Ping-Teil eines Kombi-Monitors.">Ping-Ziel (optional)</span>
                     <input id="edit-monitor-ping-target" name="ping_target" class="{{ input_classes() }}" placeholder="leer = Hostname aus der HTTP-URL" title="Optional: IP oder Hostname, den KeepUp per Ping prüft. Leer lassen, wenn der Hostname aus der HTTP-URL verwendet werden soll.">
@@ -772,7 +802,7 @@
                 </label>
                 <label class="space-y-1">
                     <span class="text-sm text-slate-300" title="Abstand zwischen zwei automatischen Prüfungen in Sekunden.">Intervall (s)</span>
-                    <input id="edit-monitor-interval" type="number" min="10" step="10" name="interval" required class="{{ input_classes() }}" title="Wie oft KeepUp diesen Monitor automatisch prüft. Kürzere Intervalle erzeugen mehr Last.">
+                    <input id="edit-monitor-interval" type="number" min="10" step="1" name="interval" required class="{{ input_classes() }}" title="Wie oft KeepUp diesen Monitor automatisch prüft. Kürzere Intervalle erzeugen mehr Last.">
                     <p class="field-help text-xs text-slate-500">Empfohlen: 60 Sekunden oder höher, besonders auf Raspberry Pi.</p>
                 </label>
                 <label class="space-y-1">
@@ -790,7 +820,7 @@
                     <input id="edit-monitor-forbidden-text" name="forbidden_text" class="{{ input_classes() }}" title="Optional: Wenn dieser Text in der Serverantwort vorkommt, wird der Monitor als DOWN gewertet.">
                     <p class="field-help text-xs text-slate-500">Gut für Fehlerseiten wie `Bad Gateway` oder Wartungsseiten.</p>
                 </label>
-                <div class="field-help sm:col-span-2 lg:col-span-6 rounded-2xl border border-amber-300/20 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-100/90">
+                <div data-http-only class="field-help sm:col-span-2 lg:col-span-6 rounded-2xl border border-amber-300/20 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-100/90">
                     Inhalt-Regeln prüfen nur den HTML-Rohtext der Serverantwort. KeepUp führt kein JavaScript aus und klickt keine Cookie-, Login- oder Start-Modals weg. Für reine Erreichbarkeit diese Felder leer lassen.
                 </div>
                 <button type="submit" class="{{ btn_classes('primary') }} sm:col-span-2 lg:col-span-6">
@@ -844,7 +874,19 @@
             document.body.classList.toggle("overflow-hidden", hasOpenModal);
         }
 
-        function openAddMonitorPanel() {
+        function openAddMonitorPanel(source = null) {
+            const form = document.querySelector("form.js-monitor-create");
+            form.reset();
+            syncAvailableCategories();
+            document.getElementById("add-monitor-title").textContent = source ? "Monitor duplizieren" : "Neuen Monitor anlegen";
+            form.querySelector("[data-create-label]").textContent = source ? "Kopie speichern" : "Monitor speichern";
+            if (source) {
+                fillMonitorForm(form, source, "new");
+            } else {
+                setCategoryFormValue("new", "");
+                fillParentOptions(form);
+                syncMonitorTypeFields("new");
+            }
             document.getElementById("add-monitor-panel")?.classList.remove("hidden");
             setModalBodyLock();
             window.setTimeout(() => document.querySelector("#add-monitor-panel input[name='name']")?.focus(), 50);
@@ -1259,6 +1301,51 @@
 
         function restoreOpenDetails() {}
 
+        function fillParentOptions(form, selected = "", selfId = "") {
+            const select = form.elements.parent_id;
+            const monitors = [...document.querySelectorAll("#monitor-cards-shell button[data-monitor-name]")].map(b => b.dataset);
+            const parents = new Map(monitors.map(m => [m.monitorId, m.monitorParentId]));
+            select.replaceChildren(new Option("Keine Abhängigkeit", ""));
+            monitors.sort((a, b) => a.monitorName.localeCompare(b.monitorName, "de"));
+            for (const monitor of monitors) {
+                let id = monitor.monitorId;
+                const seen = new Set();
+                while (selfId && id && id !== selfId && !seen.has(id)) {
+                    seen.add(id);
+                    id = parents.get(id);
+                }
+                if (selfId && id === selfId) continue;
+                select.add(new Option(monitor.monitorName + " · " + monitor.monitorTarget, monitor.monitorId));
+            }
+            select.value = parents.has(selected) ? selected : "";
+        }
+
+        function fillMonitorForm(form, source, mode) {
+            const data = source.dataset;
+            const fields = form.elements;
+            fields.namedItem("name").value = data.monitorName + (mode === "new" ? " (Kopie)" : "");
+            let categories = [];
+            try { categories = JSON.parse(data.monitorCategories || "[]"); } catch (_) {}
+            if (!categories.length && data.monitorCategory) categories.push(data.monitorCategory);
+            if (mode === "edit") syncAvailableCategories();
+            setCategoryFormValue(mode, categories);
+            fields.monitor_type.value = data.monitorType || "http";
+            fields.namedItem("target").value = data.monitorTarget || "";
+            fields.ping_target.value = data.monitorPingTarget || "";
+            fields.http_method.value = data.monitorHttpMethod || "GET";
+            fields.retry_count.value = data.monitorRetryCount || "2";
+            fields.interval.value = data.monitorInterval || "60";
+            fields.timeout.value = data.monitorTimeout || "10";
+            fields.expected_text.value = data.monitorExpectedText || "";
+            fields.forbidden_text.value = data.monitorForbiddenText || "";
+            fillParentOptions(form, data.monitorParentId, mode === "edit" ? data.monitorId : "");
+            syncMonitorTypeFields(mode);
+        }
+
+        function duplicateMonitor(button) {
+            openAddMonitorPanel(button.parentElement.querySelector("button[data-monitor-name]"));
+        }
+
         function openEditPanel(button) {
             const panel = document.getElementById("edit-monitor-panel");
             const form = document.getElementById("edit-monitor-form");
@@ -1268,21 +1355,7 @@
             if (submitButton instanceof HTMLButtonElement) submitButton.disabled = false;
 
             form.action = `/monitors/${button.dataset.monitorId}/edit`;
-            document.getElementById("edit-monitor-name").value = button.dataset.monitorName || "";
-            let categories = [];
-            try { categories = JSON.parse(button.dataset.monitorCategories || "[]"); } catch (_) {}
-            setCategoryFormValue("edit", categories.length ? categories : [button.dataset.monitorCategory || ""]);
-            document.getElementById("edit-monitor-type").value = button.dataset.monitorType || "http";
-            document.getElementById("edit-monitor-target").value = button.dataset.monitorTarget || "";
-            document.getElementById("edit-monitor-ping-target").value = button.dataset.monitorPingTarget || "";
-            document.getElementById("edit-monitor-http-method").value = button.dataset.monitorHttpMethod || "GET";
-            document.getElementById("edit-monitor-retry-count").value = button.dataset.monitorRetryCount || "2";
-            document.getElementById("edit-monitor-interval").value = button.dataset.monitorInterval || "60";
-            document.getElementById("edit-monitor-timeout").value = button.dataset.monitorTimeout || "10";
-            document.getElementById("edit-monitor-expected-text").value = button.dataset.monitorExpectedText || "";
-            document.getElementById("edit-monitor-forbidden-text").value = button.dataset.monitorForbiddenText || "";
-            togglePingTargetField("edit");
-
+            fillMonitorForm(form, button, "edit");
             panel.classList.remove("hidden");
             setModalBodyLock();
             window.setTimeout(() => document.getElementById("edit-monitor-name")?.focus(), 50);
@@ -1303,11 +1376,27 @@
             }
         }
 
-        function togglePingTargetField(mode) {
+        function syncMonitorTypeFields(mode) {
             const select = document.getElementById(`${mode}-monitor-type`);
             const field = document.getElementById(`${mode}-ping-target-field`);
             if (!select || !field) return;
             field.classList.toggle("hidden", !select.value.startsWith("ping_http"));
+            const form = select.form;
+            const tcp = select.value === "tcp";
+            const ping = select.value === "ping";
+            const target = form.elements.namedItem("target");
+            target.placeholder = tcp ? "nas.local:22" : ping ? "192.168.1.1" : "https://example.com";
+            form.querySelector("[data-target-label]").textContent = tcp ? "Ziel (Host:Port)" : "Ziel";
+            form.querySelector("[data-target-help]").textContent = tcp
+                ? "Port 1–65535, z. B. nas.local:22 oder [::1]:443"
+                : ping ? "IP-Adresse oder Hostname" : "Webadresse, bei Bedarf ergänzt KeepUp https://";
+            for (const name of ["http_method", "expected_text", "forbidden_text"]) {
+                const input = form.elements.namedItem(name);
+                input.closest("label").hidden = tcp || ping;
+                input.disabled = tcp || ping;
+            }
+            form.querySelectorAll("[data-http-only]").forEach(el => el.hidden = tcp || ping);
+            select.parentElement.querySelector(".field-help").hidden = !select.value.startsWith("ping_http");
         }
 
         function renderCategoryDropdown(mode) {
@@ -1373,16 +1462,24 @@
             return hidden.value;
         }
 
+        function syncAvailableCategories() {
+            const buttons = document.querySelectorAll("#monitor-cards-shell button[data-monitor-categories]");
+            rememberCategoryOption([...buttons].flatMap(button => JSON.parse(button.dataset.monitorCategories)));
+        }
+
         function rememberCategoryOption(value) {
             const labels = (Array.isArray(value) ? value : [value]).map((item) => String(item || "").trim()).filter(Boolean);
             ["new", "edit"].forEach((mode) => {
                 const select = document.getElementById(`${mode}-monitor-category-select`);
                 if (!(select instanceof HTMLSelectElement)) return;
+                const known = new Set([...select.options].map(option => option.value.toLowerCase()));
+                const previousSize = known.size;
                 labels.forEach((label) => {
-                    if ([...select.options].some((option) => option.value.toLowerCase() === label.toLowerCase())) return;
+                    if (known.has(label.toLowerCase())) return;
+                    known.add(label.toLowerCase());
                     select.add(new Option(label, label));
                 });
-                renderCategoryDropdown(mode);
+                if (known.size !== previousSize) renderCategoryDropdown(mode);
             });
         }
 
@@ -1416,7 +1513,7 @@
 
             const toast = document.createElement("div");
             toast.id = "toast";
-            toast.className = `fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-2xl border px-4 py-3 shadow-panel backdrop-blur transition duration-300 ${toneStyles[tone] || toneStyles.success}`;
+            toast.className = `fixed inset-x-4 bottom-4 z-[80] mx-auto max-w-md rounded-2xl border px-4 py-3 shadow-panel backdrop-blur transition duration-300 ${toneStyles[tone] || toneStyles.success}`;
             toast.innerHTML = `
                 <div class="flex items-start justify-between gap-3">
                     <div>
@@ -1582,6 +1679,11 @@
         function afterMonitorCardsUpdated() {
             dismissColdStartHint();
             reapplyPendingMonitorCards();
+            const createForm = document.querySelector("#add-monitor-panel:not(.hidden) form");
+            if (createForm && createForm.elements.parent_id.options.length === 1) {
+                fillParentOptions(createForm);
+                syncAvailableCategories();
+            }
             syncDashboardSummaryFromCards();
             applyMonitorFilters();
             restoreOpenDetails();
@@ -1632,7 +1734,7 @@
         }
 
         function captureConfirmedStatuses() {
-            return new Map([...document.querySelectorAll(".monitor-card")].map((card) => [card.dataset.monitorId, card.dataset.monitorStatus]));
+            return new Map([...document.querySelectorAll(".monitor-card")].map((card) => [card.dataset.monitorId, card.dataset.alertDeferred === "1" ? "muted" : card.dataset.monitorStatus]));
         }
 
         function announceStatusChanges(previous) {
@@ -1641,8 +1743,9 @@
                 const before = previous.get(card.dataset.monitorId);
                 const after = card.dataset.monitorStatus;
                 if (!before || before === after || !["up", "down"].includes(after)) return;
+                if (before === "muted" && card.dataset.alertDeferred === "1") return;
                 card.classList.add("status-changed");
-                playStatusSound(after);
+                if (card.dataset.alertDeferred !== "1" && !(before === "muted" && after === "up")) playStatusSound(after);
             });
         }
 
@@ -1943,11 +2046,20 @@
                 editBtn.dataset.monitorType = data.monitor_type || "http";
                 editBtn.dataset.monitorTarget = data.target || "";
                 editBtn.dataset.monitorPingTarget = data.ping_target || "";
-                editBtn.dataset.monitorHttpMethod = data.http_method || "GET";
-                editBtn.dataset.monitorInterval = String(data.interval || "60");
+                syncMonitorOptions(editBtn, data);
             }
 
             applyMonitorFilters();
+        }
+
+        function syncMonitorOptions(button, monitor) {
+            button.dataset.monitorParentId = monitor.parent_id || "";
+            button.dataset.monitorHttpMethod = monitor.http_method || "GET";
+            button.dataset.monitorInterval = monitor.interval ?? 60;
+            button.dataset.monitorRetryCount = monitor.retry_count ?? 2;
+            button.dataset.monitorTimeout = monitor.timeout ?? 10;
+            button.dataset.monitorExpectedText = monitor.expected_text || "";
+            button.dataset.monitorForbiddenText = monitor.forbidden_text || "";
         }
 
         function addPendingMonitorCard(monitor, options = {}) {
@@ -2031,6 +2143,7 @@
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.86 3.49 3.65 3.65M18.27 2.08a2 2 0 0 1 2.83 2.83L7.5 18.5 3 19.5l1-4.5L18.27 2.08Z"/></svg>
                                 <span class="sr-only">Bearbeiten</span>
                             </button>
+                            {{ duplicate_button() }}
                             <button type="button" onclick="flipCard('card-inner-${monitor.id}')" aria-label="Details anzeigen" title="Details" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-slate-100 transition hover:bg-white/15 cursor-pointer">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5s8.268 2.943 9.542 7c-1.274 4.057-5.065 7-9.542 7S3.732 16.057 2.458 12Z"/>
@@ -2057,6 +2170,7 @@
                     </div>
                 </div>
             `;
+            syncMonitorOptions(card.querySelector("button[data-monitor-name]"), monitor);
             grid.prepend(card);
             bindMonitorToggleForms(card);
             bindMonitorDeleteForms(card);
@@ -2098,7 +2212,7 @@
                         closeAddMonitorPanel();
                         rememberCategoryOption(data.categories || data.category);
                         form.reset();
-                        togglePingTargetField("new");
+                        syncMonitorTypeFields("new");
                         setCategoryFormValue("new", "");
                         showToast(data.message || "Monitor wurde angelegt.", "success");
                         addPendingMonitorCard(data, { scroll: false });
@@ -2374,7 +2488,7 @@
 
         initPullToRefresh();
         window.setTimeout(dismissToast, 4200);
-        togglePingTargetField("new");
+        syncMonitorTypeFields("new");
         setCategoryFormValue("new", "");
         clearOpenDetails();
         dismissColdStartHint();

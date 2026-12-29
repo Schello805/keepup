@@ -281,14 +281,14 @@
         }
 
         function renderWall(payload) {
-            const previousStatuses = new Map((wallPayload.monitors || []).map((monitor) => [String(monitor.id), monitor.status]));
+            const previousStatuses = new Map((wallPayload.monitors || []).map((monitor) => [String(monitor.id), monitor.alert_deferred ? "muted" : monitor.status]));
             wallPayload = payload;
             wallVersion = Number(payload.version || wallVersion);
             if (previousStatuses.size && wallSoundsEnabled()) {
                 let transitionSound = null;
                 (payload.monitors || []).forEach((monitor) => {
                     const previousStatus = previousStatuses.get(String(monitor.id));
-                    if (previousStatus === monitor.status) return;
+                    if (monitor.alert_deferred || previousStatus === monitor.status) return;
                     if (monitor.status === "down") transitionSound = "down";
                     else if (!transitionSound && previousStatus === "down" && monitor.status === "up") transitionSound = "up";
                 });

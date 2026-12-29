@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from keepup_migrations import CURRENT_SCHEMA_VERSION, apply_schema_migrations
 from keepup_formatting import format_bytes_compact
+from keepup_targets import parse_tcp_target
 
 
 logger = logging.getLogger("keepup.database")
@@ -283,6 +284,10 @@ def init_db() -> None:
             """
         )
 
+        # Migration 3 rebuilds monitors. Disable cascading deletes only on this
+        # initialization connection, before starting the atomic migration.
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN IMMEDIATE")
         _ensure_monitor_columns(cursor)
         _ensure_check_columns(cursor)
         _ensure_incident_columns(cursor)
@@ -297,6 +302,7 @@ def init_db() -> None:
         _seed_default_settings(cursor)
         apply_schema_migrations(cursor, utc_now())
         conn.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
 
 
 def get_database_metrics(cache_seconds: int = 30) -> dict[str, Any]:
@@ -644,7 +650,7 @@ def list_status_wall_monitors(include_details: bool = True) -> list[dict[str, An
             """
             SELECT
                 id, name, target, category, type, ping_enabled, ping_mode,
-                status, enabled, last_response_time, last_checked_at, interval
+                status, enabled, last_response_time, last_checked_at, interval, alert_deferred
             FROM monitors
             ORDER BY id DESC
             """
@@ -879,6 +885,26 @@ def _compute_sla_window_from_rows(
     }
 
 
+def _set_parent(cursor: sqlite3.Cursor, monitor_id: int, parent_id: Optional[int]) -> None:
+    if parent_id is not None:
+        ancestors = cursor.execute(
+            """
+            WITH RECURSIVE ancestors(id, parent_id) AS (
+                SELECT id, parent_id FROM monitors WHERE id = ?
+                UNION
+                SELECT m.id, m.parent_id FROM monitors m JOIN ancestors a ON m.id = a.parent_id
+            )
+            SELECT id FROM ancestors
+            """,
+            (parent_id,),
+        ).fetchall()
+        if not ancestors:
+            raise ValueError("Der übergeordnete Monitor existiert nicht mehr.")
+        if any(row["id"] == monitor_id for row in ancestors):
+            raise ValueError("Diese Abhängigkeit würde einen Kreis bilden.")
+    cursor.execute("UPDATE monitors SET parent_id = ? WHERE id = ?", (parent_id, monitor_id))
+
+
 def create_monitor(
     name: str,
     category: str,
@@ -895,7 +921,10 @@ def create_monitor(
     forbidden_text: str = "",
     enabled: bool = True,
     categories: Optional[list[str]] = None,
+    parent_id: Optional[int] = None,
 ) -> int:
+    if monitor_type == "tcp":
+        parse_tcp_target(target)
     now = utc_now()
     with closing(get_db()) as conn:
         cursor = conn.cursor()
@@ -926,6 +955,7 @@ def create_monitor(
             ),
         )
         monitor_id = cursor.lastrowid
+        _set_parent(cursor, int(monitor_id), parent_id)
         normalized_categories = _replace_monitor_categories(cursor, int(monitor_id), categories, category)
         cursor.execute(
             "UPDATE monitors SET category = ? WHERE id = ?",
@@ -951,7 +981,10 @@ def update_monitor(
     expected_text: str = "",
     forbidden_text: str = "",
     categories: Optional[list[str]] = None,
+    parent_id: Optional[int] = None,
 ) -> None:
+    if monitor_type == "tcp":
+        parse_tcp_target(target)
     now = utc_now()
     with closing(get_db()) as conn:
         cursor = conn.cursor()
@@ -992,6 +1025,7 @@ def update_monitor(
                 monitor_id,
             ),
         )
+        _set_parent(cursor, monitor_id, parent_id)
         normalized_categories = _replace_monitor_categories(cursor, monitor_id, categories, category)
         cursor.execute(
             "UPDATE monitors SET category = ? WHERE id = ?",
@@ -1175,6 +1209,43 @@ def _detect_flapping(
     return False, None
 
 
+def _down_ancestor(cursor: sqlite3.Cursor, monitor_id: int) -> bool:
+    return cursor.execute(
+        """
+        WITH RECURSIVE ancestors(id) AS (
+            SELECT parent_id FROM monitors WHERE id = ?
+            UNION
+            SELECT m.parent_id FROM monitors m JOIN ancestors a ON m.id = a.id
+        )
+        SELECT 1 FROM ancestors a JOIN monitors m ON m.id = a.id
+        WHERE m.enabled = 1 AND m.status = 'down' LIMIT 1
+        """,
+        (monitor_id,),
+    ).fetchone() is not None
+
+
+def filter_notification_batch(items: list[tuple[dict, dict]]) -> list[tuple[dict, dict]]:
+    """A parent may have failed after its child during the same batching window."""
+    with closing(get_db()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.cursor()
+        skipped = set()
+        filtered = []
+        for monitor, result in items:
+            mid = monitor["id"]
+            if result["status"] == "down" and _down_ancestor(cursor, mid):
+                skipped.add(mid)
+                cursor.execute(
+                    "UPDATE monitors SET alert_deferred = 1 WHERE id = ? AND status = 'down'", (mid,)
+                )
+            elif mid in skipped and result["status"] == "up":
+                skipped.remove(mid)
+            else:
+                filtered.append((monitor, result))
+        conn.commit()
+        return filtered
+
+
 def log_check_result(
     monitor_id: int,
     new_status: str,
@@ -1185,10 +1256,11 @@ def log_check_result(
 ) -> dict[str, Any]:
     timestamp = checked_at or utc_now()
     with closing(get_db()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT status, consecutive_failures, consecutive_successes, flapping_until
+            SELECT status, consecutive_failures, consecutive_successes, flapping_until, parent_id, alert_deferred
             FROM monitors
             WHERE id = ?
             """,
@@ -1242,6 +1314,16 @@ def log_check_result(
             effective_status = previous_status
 
         status_changed = previous_status != effective_status and previous_status != "unknown"
+        deferred = bool(current_row and current_row["alert_deferred"])
+        notify = status_changed
+        if effective_status == "down" and (previous_status != "down" or deferred):
+            blocked = current_row["parent_id"] is not None and _down_ancestor(cursor, monitor_id)
+            # A successful check awaiting the recovery threshold is not a new failure.
+            notify = (status_changed or deferred) and not blocked and raw_status == "down"
+            deferred = blocked or (deferred and raw_status != "down")
+        elif effective_status == "up" and deferred:
+            # No recovery message for an outage that was never announced.
+            deferred = notify = False
 
         cursor.execute(
             """
@@ -1252,6 +1334,19 @@ def log_check_result(
         )
 
         check_id = cursor.lastrowid
+        dependent_count = 0
+        if notify and effective_status == "down":
+            dependent_count = cursor.execute(
+                """
+                WITH RECURSIVE children(id, enabled) AS (
+                    SELECT id, enabled FROM monitors WHERE parent_id = ?
+                    UNION
+                    SELECT m.id, m.enabled FROM monitors m JOIN children c ON m.parent_id = c.id
+                )
+                SELECT COUNT(*) FROM children WHERE enabled = 1
+                """,
+                (monitor_id,),
+            ).fetchone()[0]
         first_failed_at = None
         confirmed_down_at = None
         first_recovered_at = None
@@ -1318,6 +1413,7 @@ def log_check_result(
                 consecutive_successes = ?,
                 is_flapping = ?,
                 flapping_until = ?,
+                alert_deferred = ?,
                 updated_at = ?
             WHERE id = ?
             """,
@@ -1333,6 +1429,7 @@ def log_check_result(
                 consecutive_successes,
                 int(is_flapping),
                 flapping_until,
+                int(deferred),
                 timestamp,
                 monitor_id,
             ),
@@ -1344,6 +1441,8 @@ def log_check_result(
         "previous_status": previous_status,
         "status": effective_status,
         "status_changed": status_changed,
+        "notify": notify,
+        "dependent_count": dependent_count,
         "checked_at": timestamp,
         "check_id": check_id,
         "error_msg": error_msg,
@@ -1598,6 +1697,8 @@ def import_backup(payload: dict[str, Any]) -> None:
                 )
 
         for monitor in monitors:
+            if monitor["type"] == "tcp":
+                parse_tcp_target(monitor["target"])
             cursor.execute(
                 """
                 INSERT INTO monitors (
@@ -1646,6 +1747,13 @@ def import_backup(payload: dict[str, Any]) -> None:
                 "UPDATE monitors SET category = ? WHERE id = ?",
                 (imported_categories[0] if imported_categories else "", monitor.get("id")),
             )
+
+        # Parents may follow their children in the backup.
+        for monitor in monitors:
+            if monitor.get("parent_id") is not None:
+                _set_parent(cursor, int(monitor["id"]), int(monitor["parent_id"]))
+            if monitor.get("alert_deferred") and monitor.get("status") == "down":
+                cursor.execute("UPDATE monitors SET alert_deferred = 1 WHERE id = ?", (monitor["id"],))
 
         for check in checks:
             cursor.execute(

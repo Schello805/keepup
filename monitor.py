@@ -19,6 +19,7 @@ import html
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from database import (
+    filter_notification_batch,
     get_monitor,
     get_recent_logs,
     get_settings,
@@ -26,6 +27,7 @@ from database import (
     list_monitors,
     log_check_result,
 )
+from keepup_targets import parse_tcp_target
 
 
 HTTP_USER_AGENT = "KeepUp/1.0"
@@ -41,6 +43,7 @@ _http_check_client: Optional[httpx.AsyncClient] = None
 _http_check_client_lock = asyncio.Lock()
 _http_check_semaphore = asyncio.Semaphore(MAX_CONCURRENT_HTTP_CHECKS)
 _ping_check_semaphore = asyncio.Semaphore(MAX_CONCURRENT_PING_CHECKS)
+_tcp_check_semaphore = asyncio.Semaphore(10)
 
 
 async def _ensure_http_check_client() -> httpx.AsyncClient:
@@ -220,7 +223,9 @@ async def execute_monitor_check(monitor_id: int) -> Optional[dict[str, Any]]:
     error_category = None
 
     for attempt in range(total_attempts):
-        if monitor.get("ping_enabled"):
+        if monitor["type"] == "tcp":
+            status, response_time, error_message, error_category = await check_tcp_target_raw(monitor)
+        elif monitor.get("ping_enabled"):
             status, response_time, error_message, error_category = await check_ping_http_target_raw(monitor)
         elif monitor["type"] == "http":
             status, response_time, error_message, error_category = await check_http_target_raw(monitor)
@@ -258,7 +263,6 @@ async def execute_monitor_check(monitor_id: int) -> Optional[dict[str, Any]]:
             result.get("response_time"),
             (result.get("error_msg") or ""),
         )
-        await queue_status_change_notification(monitor, result)
     else:
         logger.info(
             "check_done monitor_id=%s status=%s response_time=%s",
@@ -267,7 +271,36 @@ async def execute_monitor_check(monitor_id: int) -> Optional[dict[str, Any]]:
             result.get("response_time"),
         )
 
+    if result["notify"]:
+        await queue_status_change_notification(monitor, result)
     return result
+
+
+async def check_tcp_target_raw(monitor: dict[str, Any]) -> tuple[str, float, Optional[str], Optional[str]]:
+    """Test one configured endpoint by completing and closing a TCP connection."""
+    async with _tcp_check_semaphore:
+        start = time.perf_counter()
+        timeout = float(monitor["timeout"])
+        try:
+            host, port = parse_tcp_target(monitor["target"])
+            _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+        except asyncio.TimeoutError:
+            error, category = f"Zeitüberschreitung beim TCP-Verbindungsaufbau ({timeout:g} Sek.).", "timeout"
+        except socket.gaierror:
+            error, category = "Hostname konnte nicht aufgelöst werden.", "dns"
+        except ConnectionRefusedError:
+            error, category = "TCP-Verbindung wurde abgelehnt.", "refused"
+        except (OSError, ValueError) as exc:
+            error, category = f"TCP-Verbindung fehlgeschlagen: {exc}", "network"
+        else:
+            elapsed = round((time.perf_counter() - start) * 1000, 2)
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), timeout)
+            except (OSError, asyncio.TimeoutError):
+                pass  # The connection succeeded even if the peer reset it on close.
+            return "up", elapsed, None, None
+        return "down", round((time.perf_counter() - start) * 1000, 2), error, category
 
 
 async def check_http_target_raw(monitor: dict[str, Any]) -> tuple[str, float, Optional[str], Optional[str]]:
@@ -421,10 +454,13 @@ async def queue_status_change_notification(monitor: dict[str, Any], result: dict
 
 
 async def _flush_notification_batch_after_delay(delay: int) -> None:
+    global _notification_batch_task
     await asyncio.sleep(delay)
     async with _notification_batch_lock:
         items = list(_notification_batch)
         _notification_batch.clear()
+        _notification_batch_task = None
+    items = await asyncio.to_thread(filter_notification_batch, items)
     if not items:
         return
     if len(items) == 1:
@@ -456,6 +492,14 @@ async def send_batched_status_change_notifications(
                 logger.error("notification_batch_error error=%s", str(res))
 
 
+def _dependency_note(result: dict[str, Any]) -> str:
+    count = result.get("dependent_count", 0)
+    if not count:
+        return ""
+    label = "abhängiger Monitor" if count == 1 else "abhängige Monitore"
+    return f"{count} {label} · Folgealarme werden unterdrückt."
+
+
 def build_batch_notification_message(
     settings: dict[str, Any],
     items: list[tuple[dict[str, Any], dict[str, Any]]],
@@ -473,6 +517,8 @@ def build_batch_notification_message(
             category = result.get("error_category") or "unknown"
             detail = result.get("error_msg") or "Keine Fehlermeldung verfügbar."
             lines.append(f"- {monitor.get('name')} ({category}) um {checked_at}: {detail}")
+            if note := _dependency_note(result):
+                lines.append(f"  {note}")
         lines.append("")
     if up_items:
         lines.append("RECOVERED:")
@@ -686,7 +732,8 @@ def _telegram_batch_item(
         format_timestamp_without_tz(result.get("checked_at", ""), settings.get("app_timezone", "UTC"))
     )
     reason = html.escape(str(result.get("error_msg") or "Wieder erreichbar."))
-    return f"• <b>{name}</b> · {monitor_type}\n  {checked_at} · {reason}"
+    note = _dependency_note(result)
+    return f"• <b>{name}</b> · {monitor_type}\n  {checked_at} · {reason}" + (f"\n  {note}" if note else "")
 
 
 def _telegram_type_label(monitor_type: Any) -> str:
@@ -769,6 +816,8 @@ def build_telegram_notification_payload(
         if failures and threshold:
             lines.append(f"<b>Bestätigt:</b> {failures}/{threshold} Fehlversuche")
 
+    if note := _dependency_note(result):
+        lines.append(note)
     if history:
         lines.append(f"<b>Letzte Checks:</b> {history}")
 
@@ -806,6 +855,8 @@ def build_notification_message(
         f"Antwortzeit: {response_text}",
         f"Grund: {reason}",
     ]
+    if note := _dependency_note(result):
+        lines.append(note)
     if app_url:
         lines.append(f"KeepUp: {app_url}")
     body = "\n".join(lines)

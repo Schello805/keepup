@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Schello805/keepup/actions/workflows/ci.yml/badge.svg)](https://github.com/Schello805/keepup/actions/workflows/ci.yml)
 
-KeepUp ist eine leichtgewichtige, mobile-optimierte Self-Hosted-Monitoring-App für den lokalen Betrieb. Sie überwacht HTTP(S)-Ziele sowie Hostnamen/IPs per Ping und verschickt bei Statusänderungen Benachrichtigungen über Telegram, ntfy oder SMTP.
+KeepUp ist eine leichtgewichtige, mobile-optimierte Self-Hosted-Monitoring-App für den lokalen Betrieb. Sie überwacht HTTP(S)-Ziele, TCP-Ports und die Erreichbarkeit von Geräten per Ping und verschickt bei Statusänderungen Benachrichtigungen über Telegram, ntfy oder SMTP.
 Das gesamte Projekt wurde mittels VibeCoding erstellt und gepflegt. Ich freue mich über Feedback von Usern und / oder professionellen Entwicklern. 
 
 Die App setzt auf:
@@ -35,7 +35,9 @@ Bei einer Root-Shell kann das führende `sudo` entfallen. Für macOS oder einen 
 
 ## Funktionen
 
-- HTTP/S- und Ping-Monitore
+- HTTP/S-, Ping- und TCP-Port-Monitore
+- Monitor-Abhängigkeiten mit Unterdrückung von Folgealarmen
+- Monitore direkt auf der Karte duplizieren
 - Kombinierte PING-/HTTP/S-Monitore mit getrenntem Ping-Ziel
 - Modus `PING oder HTTP`: DOWN wird erst gemeldet, wenn beide Prüfwege fehlschlagen
 - Modus `PING + HTTP`: DOWN wird gemeldet, sobald einer der beiden Prüfwege fehlschlägt
@@ -62,6 +64,16 @@ Bei einer Root-Shell kann das führende `sudo` entfallen. Für macOS oder einen 
 - In-App-Update-Prüfung
 - Automatische GitHub-CI für Python-Checks, Unit-Tests, Dependency-Checks und CSS-Build
 - Changelog-Seite aus den letzten GitHub-/Git-Commits mit verständlichen Änderungstexten
+
+## Monitore einrichten
+
+**TCP-Port prüfen.** Wähle als Typ **TCP-Port** und trage Host und Port zusammen ins Zielfeld ein, etwa `nas.local:22`, `192.168.1.20:1883` oder `[::1]:443`. KeepUp öffnet eine TCP-Verbindung und schließt sie direkt wieder. Ein erfolgreicher Check zeigt, dass der Port Verbindungen annimmt. Für eine Prüfung der Webantwort oder ihres Inhalts verwende HTTP/S.
+
+**Abhängigkeiten festlegen.** Wähle beim Anlegen oder Bearbeiten unter **Abhängig von** einen übergeordneten Monitor. Zum Beispiel kann Nextcloud vom NAS und das NAS vom Router abhängen. Ist der Router bestätigt DOWN, prüft KeepUp die abhängigen Dienste weiter und protokolliert Ausfälle. Die Router-Meldung nennt die Zahl der aktiven abhängigen Monitore. Deren Folgealarme und die zugehörigen Entwarnungen entfallen.
+
+Bleibt ein Dienst nach der Rückkehr der übergeordneten Monitore offline, meldet KeepUp den Ausfall beim nächsten fehlgeschlagenen Check einmalig. Pausierte Monitore unterdrücken selbst keine Alarme. Beim Löschen eines Monitors werden direkte Abhängigkeiten von ihm aufgehoben. Das Sammelmeldungs-Fenster hilft, wenn der untergeordnete Dienst vor dem Router ausfällt. Ohne Sammelfenster können bereits versandte Meldungen nicht zurückgenommen werden.
+
+**Monitor duplizieren.** Klicke neben dem Stift auf das Symbol mit den zwei überlappenden Quadraten. Die Vorlage übernimmt die Prüfeinstellungen, Gruppen und die Abhängigkeit. Passe Name und Ziel an und wähle **Kopie speichern**. Der neue Monitor startet aktiv mit eigener Historie.
 
 ## Live-Status-Wall
 
@@ -210,7 +222,7 @@ In den Einstellungen kannst du:
 Der Export enthält:
 
 - Monitore
-- Monitor-Kategorien/Gruppen einschließlich Mehrfachzuordnung
+- Monitor-Kategorien/Gruppen einschließlich Mehrfachzuordnung und Monitor-Abhängigkeiten
 - Einstellungen
 - Checks der letzten 24 Stunden
 - Incidents der letzten 24 Stunden sowie weiterhin offene Incidents
