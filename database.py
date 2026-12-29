@@ -564,6 +564,14 @@ def list_monitor_options() -> list[dict[str, Any]]:
         return [dict(row) for row in cursor.fetchall()]
 
 
+def list_device_monitors() -> list[dict[str, Any]]:
+    with closing(get_db()) as conn:
+        rows = conn.execute(
+            "SELECT id, name, parent_id, type, target, ping_enabled, ping_target FROM monitors ORDER BY name"
+        )
+        return [dict(row) for row in rows]
+
+
 def list_monitor_schedule_entries() -> list[dict[str, Any]]:
     with closing(get_db()) as conn:
         cursor = conn.cursor()
@@ -649,7 +657,7 @@ def list_status_wall_monitors(include_details: bool = True) -> list[dict[str, An
         cursor.execute(
             """
             SELECT
-                id, name, target, category, type, ping_enabled, ping_mode,
+                id, name, target, category, type, ping_enabled, ping_mode, ping_target,
                 status, enabled, last_response_time, last_checked_at, interval, alert_deferred
             FROM monitors
             ORDER BY id DESC

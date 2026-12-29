@@ -10,6 +10,24 @@
                 </label>
 {%- endmacro %}
 
+{% macro device_suggestions() -%}
+                <section data-devices class="min-w-0 space-y-2 rounded-xl border border-white/10 bg-slate-950/25 p-2.5 sm:col-span-2 lg:col-span-6">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="mr-auto text-sm font-medium text-slate-200">Gerätevorschläge</h3>
+                        <button type="button" data-device-refresh class="text-xs font-medium text-sky-300 hover:text-sky-100 sm:order-last">Aktualisieren</button>
+                        <input type="search" data-device-filter aria-label="Gerätevorschläge filtern" placeholder="Name, DNS oder IP" class="min-w-0 sm:w-56 {{ input_classes() }}">
+                    </div>
+                    <p data-device-status role="status" class="text-xs text-slate-400"></p>
+                    <div data-device-list class="grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2"></div>
+                    <template>
+                        <button type="button" class="min-w-0 rounded-lg bg-white/5 px-3 py-1.5 text-left hover:bg-sky-500/20 focus-visible:ring-2 focus-visible:ring-sky-300">
+                            <span class="block truncate text-sm font-medium text-sky-100"></span>
+                            <span class="block truncate text-xs text-slate-300"></span>
+                        </button>
+                    </template>
+                </section>
+{%- endmacro %}
+
 {% macro duplicate_button() -%}
                             <button type="button" onclick="duplicateMonitor(this)" aria-label="Monitor duplizieren" title="Monitor duplizieren" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-100 transition hover:bg-sky-500/25 cursor-pointer">
                                 <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
@@ -238,7 +256,7 @@
             {% set monitor_categories = monitor.categories or ([monitor.category|trim] if monitor.category else []) %}
             {% set category_label = monitor_categories|join(' ') %}
             {% set category_keys = monitor_categories|map('lower')|join('|') %}
-            <article data-alert-deferred="{{ 1 if monitor.alert_deferred else 0 }}" data-monitor-status="{{ status }}" data-monitor-category="{{ monitor_categories[0]|lower if monitor_categories else '__none__' }}" data-monitor-categories="|{{ category_keys }}|" data-monitor-search="{{ (monitor.name ~ ' ' ~ category_label ~ ' ' ~ monitor.target ~ ' ' ~ (monitor.ping_target or ''))|lower }}" data-monitor-name="{{ monitor.name|lower }}" data-monitor-response-time="{{ monitor.last_response_time if monitor.last_response_time is not none else -1 }}" data-monitor-uptime="{{ monitor.uptime_percentage if monitor.uptime_percentage is not none else -1 }}" data-monitor-created="{{ monitor.created_at or monitor.id }}" data-monitor-status-rank="{{ 0 if status == 'down' else 1 if status == 'unknown' else 2 if status == 'paused' else 3 }}" data-monitor-order="{{ loop.index0 }}" data-monitor-id="{{ monitor.id }}" class="monitor-card perspective-1000 flex min-w-0 cursor-pointer transition duration-500" onclick="handleMonitorCardClick(event, '{{ monitor.id }}')">
+            <article data-alert-deferred="{{ 1 if monitor.alert_deferred else 0 }}" data-monitor-status="{{ status }}" data-monitor-category="{{ monitor_categories[0]|lower if monitor_categories else '__none__' }}" data-monitor-categories="|{{ category_keys }}|" data-monitor-search="{{ (monitor.name ~ ' ' ~ category_label ~ ' ' ~ monitor.target ~ ' ' ~ (monitor.ping_target or '') ~ ' ' ~ (monitor.dns_name or ''))|lower }}" data-monitor-name="{{ monitor.name|lower }}" data-monitor-response-time="{{ monitor.last_response_time if monitor.last_response_time is not none else -1 }}" data-monitor-uptime="{{ monitor.uptime_percentage if monitor.uptime_percentage is not none else -1 }}" data-monitor-created="{{ monitor.created_at or monitor.id }}" data-monitor-status-rank="{{ 0 if status == 'down' else 1 if status == 'unknown' else 2 if status == 'paused' else 3 }}" data-monitor-order="{{ loop.index0 }}" data-monitor-id="{{ monitor.id }}" class="monitor-card perspective-1000 flex min-w-0 cursor-pointer transition duration-500" onclick="handleMonitorCardClick(event, '{{ monitor.id }}')">
                 <div id="card-inner-{{ monitor.id }}" class="relative flex min-w-0 w-full flex-1 transition-transform duration-500 preserve-3d">
                     <div class="card-front backface-hidden w-full h-full flex flex-col rounded-3xl border {{ card_classes }} p-3 shadow-panel card-sheen">
                         <div class="flex items-start justify-between gap-3 flex-shrink-0">
@@ -260,7 +278,12 @@
                                 </p>
                                 {% endif %}
                                 <h3 class="truncate text-xl font-semibold">{{ monitor.name }}</h3>
-                                <p class="truncate text-sm text-slate-400">{{ monitor.target }}</p>
+                                <p class="truncate text-sm text-slate-400">
+                                    {% if monitor.dns_name and monitor.dns_name|lower != monitor.name|lower and monitor.dns_name|lower not in monitor.target|lower %}
+                                    <span class="block truncate text-xs text-sky-200" title="{{ monitor.dns_name }}">DNS · {{ monitor.dns_name }}</span>
+                                    {% endif %}
+                                    {{ monitor.target }}
+                                </p>
                                 <p class="truncate text-xs text-slate-500 {% if not monitor.ping_enabled %}invisible{% endif %}">
                                     {% if monitor.ping_enabled %}Ping: {{ monitor.ping_target or 'Hostname der URL' }}{% endif %}
                                 </p>
@@ -671,6 +694,7 @@
                     <span data-target-help class="block text-xs text-slate-400"></span>
                 </label>
                 {{ dependency_field() }}
+                {{ device_suggestions() }}
                 <label id="new-ping-target-field" class="hidden space-y-1 sm:col-span-2 lg:col-span-6">
                     <span class="text-sm text-slate-300" title="Optionales separates Ziel für den Ping-Teil eines Kombi-Monitors.">Ping-Ziel (optional)</span>
                     <input name="ping_target" class="{{ input_classes() }}" placeholder="z. B. 192.168.1.7; leer = Hostname aus der HTTP-URL" title="Optional: IP oder Hostname, den KeepUp per Ping prüft. Leer lassen, wenn der Hostname aus der HTTP-URL verwendet werden soll.">
@@ -782,6 +806,7 @@
                     <span data-target-help class="block text-xs text-slate-400"></span>
                 </label>
                 {{ dependency_field() }}
+                {{ device_suggestions() }}
                 <label id="edit-ping-target-field" class="hidden space-y-1 sm:col-span-2 lg:col-span-6">
                     <span class="text-sm text-slate-300" title="Optionales separates Ziel für den Ping-Teil eines Kombi-Monitors.">Ping-Ziel (optional)</span>
                     <input id="edit-monitor-ping-target" name="ping_target" class="{{ input_classes() }}" placeholder="leer = Hostname aus der HTTP-URL" title="Optional: IP oder Hostname, den KeepUp per Ping prüft. Leer lassen, wenn der Hostname aus der HTTP-URL verwendet werden soll.">
@@ -888,6 +913,7 @@
                 syncMonitorTypeFields("new");
             }
             document.getElementById("add-monitor-panel")?.classList.remove("hidden");
+            loadDevices(form);
             setModalBodyLock();
             window.setTimeout(() => document.querySelector("#add-monitor-panel input[name='name']")?.focus(), 50);
         }
@@ -1301,9 +1327,9 @@
 
         function restoreOpenDetails() {}
 
-        function fillParentOptions(form, selected = "", selfId = "") {
+        function fillParentOptions(form, selected = "", selfId = "", options = null) {
             const select = form.elements.parent_id;
-            const monitors = [...document.querySelectorAll("#monitor-cards-shell button[data-monitor-name]")].map(b => b.dataset);
+            const monitors = options || [...document.querySelectorAll("#monitor-cards-shell button[data-monitor-name]")].map(b => b.dataset);
             const parents = new Map(monitors.map(m => [m.monitorId, m.monitorParentId]));
             select.replaceChildren(new Option("Keine Abhängigkeit", ""));
             monitors.sort((a, b) => a.monitorName.localeCompare(b.monitorName, "de"));
@@ -1315,9 +1341,108 @@
                     id = parents.get(id);
                 }
                 if (selfId && id === selfId) continue;
-                select.add(new Option(monitor.monitorName + " · " + monitor.monitorTarget, monitor.monitorId));
+                const labels = [monitor.monitorName, monitor.monitorDns, monitor.monitorTarget];
+                select.add(new Option([...new Set(labels.filter(Boolean))].join(" · "), monitor.monitorId));
             }
             select.value = parents.has(selected) ? selected : "";
+        }
+
+        function chooseDevice(form, host) {
+            const target = form.elements.namedItem("target");
+            const type = form.elements.monitor_type.value;
+            const address = host.includes(":") ? `[${host}]` : host;
+            if (type === "ping") {
+                target.value = host;
+            } else if (type === "tcp") {
+                const port = target.value.match(/:(\d+)$/)?.[1] || "";
+                target.value = address + ":" + port;
+            } else {
+                target.value = "https://" + address;
+            }
+            target.focus();
+            target.setSelectionRange(target.value.length, target.value.length);
+        }
+
+        function loadDevices(form, selfId = "") {
+            const section = form.querySelector("[data-devices]");
+            const list = section.querySelector("[data-device-list]");
+            const status = section.querySelector("[data-device-status]");
+            const search = section.querySelector("[data-device-filter]");
+            const refresh = section.querySelector("[data-device-refresh]");
+            const template = section.querySelector("template");
+            const panel = form.closest(".monitor-modal");
+            search.value = "";
+            list.replaceChildren();
+            const buttons = new Map();
+            let pending = false;
+            let hasNewDevices = false;
+            let attempt = 0;
+            function filter() {
+                const query = search.value.trim().toLowerCase();
+                let count = 0;
+                for (const button of buttons.values()) {
+                    button.hidden = !button.title.toLowerCase().includes(query);
+                    if (!button.hidden) count++;
+                }
+                status.textContent = !buttons.size ? "Keine Geräte bekannt. Du kannst das Ziel manuell eintragen."
+                    : !count ? "Keine passenden Geräte."
+                    : `${count} ${count === 1 ? "Gerät" : "Geräte"} · Anklicken, um das Ziel zu ersetzen.`;
+                if (!query && buttons.size && !hasNewDevices) status.textContent += " Dem Server sind keine weiteren Geräte im lokalen Netz bekannt.";
+                if (pending && attempt < 5) status.textContent += " DNS-Namen werden geladen …";
+            }
+            search.oninput = filter;
+            search.onkeydown = event => {
+                if (event.key === "Enter") event.preventDefault();
+            };
+            async function update() {
+                if (panel.classList.contains("hidden") || refresh.onclick !== reload) return;
+                refresh.disabled = true;
+                try {
+                    const response = await fetch("/api/devices", {cache: "no-store"});
+                    if (!response.ok) throw new Error();
+                    const data = await response.json();
+                    if (panel.classList.contains("hidden") || refresh.onclick !== reload) return;
+                    const options = data.monitors.map(m => ({
+                        monitorId: String(m.id), monitorParentId: String(m.parent_id || ""),
+                        monitorName: m.name, monitorTarget: m.target, monitorDns: m.dns_name,
+                    }));
+                    fillParentOptions(form, form.elements.parent_id.value, selfId, options);
+                    const hosts = new Set(data.devices.map(device => device.host));
+                    for (const [host, button] of buttons) {
+                        if (hosts.has(host)) continue;
+                        button.remove();
+                        buttons.delete(host);
+                    }
+                    for (const device of data.devices) {
+                        let button = buttons.get(device.host);
+                        if (!button) {
+                            button = template.content.firstElementChild.cloneNode(true);
+                            button.onclick = () => chooseDevice(form, device.host);
+                            buttons.set(device.host, button);
+                            list.append(button);
+                        }
+                        const name = device.names.join(", ");
+                        const addresses = [...new Set([device.dns_name, device.host].filter(Boolean))];
+                        const label = name || addresses.shift();
+                        button.title = [name, device.dns_name, device.host].filter(Boolean).join(" · ");
+                        button.firstElementChild.textContent = label;
+                        button.lastElementChild.textContent = addresses.filter(value => value !== label).join(" · ") || (name ? "Bekannter Monitor" : "Lokales Gerät");
+                    }
+                    pending = data.pending;
+                    hasNewDevices = data.devices.some(device => !device.names.length);
+                    attempt++;
+                    filter();
+                    if (pending && attempt < 5) window.setTimeout(update, attempt * 800);
+                } catch {
+                    if (refresh.onclick === reload) status.textContent = "Gerätevorschläge konnten nicht geladen werden.";
+                } finally {
+                    if (refresh.onclick === reload) refresh.disabled = false;
+                }
+            }
+            const reload = () => loadDevices(form, selfId);
+            refresh.onclick = reload;
+            status.textContent = "Geräte werden geladen …";
+            update();
         }
 
         function fillMonitorForm(form, source, mode) {
@@ -1357,6 +1482,7 @@
             form.action = `/monitors/${button.dataset.monitorId}/edit`;
             fillMonitorForm(form, button, "edit");
             panel.classList.remove("hidden");
+            loadDevices(form, button.dataset.monitorId);
             setModalBodyLock();
             window.setTimeout(() => document.getElementById("edit-monitor-name")?.focus(), 50);
         }

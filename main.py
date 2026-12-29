@@ -35,6 +35,7 @@ from database import (
     get_monitor_group_summary,
     get_monitor_summary,
     get_recent_logs_for_monitors,
+    list_device_monitors,
     list_incidents,
     list_monitor_incident_feed_options,
     list_monitor_options,
@@ -60,6 +61,7 @@ from monitor import (
 )
 
 from keepup_version import __version__
+from keepup_devices import device_options, monitor_dns_name
 from keepup_formatting import (
     days_since,
     format_duration_compact,
@@ -633,6 +635,8 @@ def build_status_wall_payload(monitors: Optional[list[dict[str, Any]]] = None) -
     app_timezone = settings.get("app_timezone", "UTC")
     global_interval_override = max(0, int(settings.get("global_monitor_interval_override") or 0))
     for monitor in monitors:
+        if "dns_name" not in monitor:
+            monitor["dns_name"] = monitor_dns_name(monitor, mark_dashboard_cards_cache_stale)
         monitor["display_status"] = "paused" if not monitor.get("enabled", 1) else monitor["status"]
         monitor["effective_interval"] = global_interval_override or int(monitor.get("interval") or 60)
         last_checked_at = monitor.get("last_checked_at")
@@ -652,6 +656,7 @@ def build_status_wall_payload(monitors: Optional[list[dict[str, Any]]] = None) -
             {
                 "id": monitor["id"],
                 "name": monitor["name"],
+                "dns_name": monitor["dns_name"],
                 "target": monitor["target"],
                 "category": str(monitor.get("category") or "Ohne Kategorie"),
                 "categories": monitor.get("categories") or [],
@@ -706,6 +711,7 @@ def build_dashboard_cards_payload() -> dict[str, Any]:
     global_interval_override = max(0, int(settings.get("global_monitor_interval_override") or 0))
     by_id = {monitor["id"]: monitor for monitor in monitors}
     for monitor in monitors:
+        monitor["dns_name"] = monitor_dns_name(monitor, mark_dashboard_cards_cache_stale)
         parent = by_id.get(monitor.get("parent_id"))
         monitor["parent_name"] = parent["name"] if parent else None
         seen = set()
@@ -1184,6 +1190,7 @@ def _humanize_commit_subject(subject: str) -> str:
     normalized = subject.strip().rstrip(".")
     lower = normalized.lower()
     translations = (
+        ("suggest local devices and show dns names", "Beim Einrichten schlägt KeepUp bekannte Geräte vor. DNS-Namen ergänzen die eigenen Monitornamen und sind durchsuchbar."),
         ("add monitor dependencies, tcp checks and duplication", "Monitore können jetzt von anderen Monitoren abhängen, TCP-Ports prüfen und als Vorlage für eine Kopie dienen."),
         ("build and commit updated static keepup css", "Das kompilierte CSS-Bundle für das Dashboard wurde aktualisiert und synchronisiert."),
         ("fix mobile pull to refresh initial visibility and guard middle click", "Der Pull-to-Refresh-Hinweis auf Mobilgeräten bleibt im Ruhezustand vollständig ausgeblendet und erscheint nur bei aktiver Wischgeste. Ein Klick auf das Mausrad dreht Karten nicht mehr versehentlich um."),
@@ -2077,6 +2084,11 @@ async def monitor_detail_partial(request: Request, monitor_id: int, refresh: boo
 async def all_monitor_details(request: Request) -> JSONResponse:
     details = await asyncio.to_thread(build_all_monitor_detail_html, request)
     return JSONResponse({"details": details}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/devices")
+def suggested_devices() -> JSONResponse:
+    return JSONResponse(device_options(list_device_monitors()), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/monitors")
