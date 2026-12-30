@@ -110,6 +110,23 @@ class DashboardCacheTests(unittest.TestCase):
 
         self.assertGreater(main.get_dashboard_snapshot_version(), before)
 
+    def test_monitor_cards_keep_empty_rows_and_show_zero_measurements(self):
+        basic = dict(id=1, name="Router", type="ping", target="10.0.0.1", display_status="unknown",
+                     history=[], last_response_time=None, uptime_percentage=None, interval=60)
+        full = dict(basic, id=2, name="Web", type="http", target="https://10.0.0.2",
+                    parent_name="Router", dns_name="web.lan", categories=["LAN", "Web"],
+                    ping_enabled=True, ping_target="10.0.0.2", last_response_time=0,
+                    uptime_percentage=0.0, history=["down"])
+        html = main.render_template_content("index.html", {"partial": "cards-inner", "monitors": [basic, full]})
+        for field in ("category-chips-container", "data-card-parent", "data-card-target",
+                      "data-card-dns", "data-card-ping", "js-monitor-toggle"):
+            self.assertEqual(html.count(field), 2)
+        self.assertIn("DNS · web.lan", html)
+        self.assertIn("0 ms", html)
+        self.assertIn("0.0%", html)
+        self.assertNotIn("-%", html)
+        self.assertNotIn("Noch keine Historie", html)
+
     def test_dashboard_snapshot_renders_top_and_cards_from_same_context(self):
         context = {"summary": {"total": 2}, "monitors": [{"id": 1}, {"id": 2}]}
 
