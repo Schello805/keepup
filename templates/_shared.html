@@ -13,8 +13,8 @@
 {%- endmacro %}
 
 {% macro render_mobile_tabbar(active_page) -%}
-    <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 shadow-panel backdrop-blur lg:hidden">
-        <div class="mx-auto grid max-w-7xl grid-cols-3 gap-2">
+    <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 shadow-panel backdrop-blur lg:hidden">
+        <div class="app-width grid grid-cols-3 gap-2">
             <a href="/" class="tap-target inline-flex min-h-[58px] flex-col items-center justify-center rounded-2xl text-xs font-semibold transition {% if active_page == 'dashboard' %}bg-sky-500 text-slate-950{% else %}border border-white/10 bg-white/5 text-slate-100 hover:bg-white/10{% endif %}">
                 <svg xmlns="http://www.w3.org/2000/svg" class="mb-1 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 11.5 12 4l9 7.5M5 10v10h14V10"/>
@@ -803,7 +803,7 @@ systemctl restart keepup.service</p>
 
 {% macro render_footer(repo_url, version, active_page, changelog_preview=[]) -%}
     <footer class="mt-10 border-t border-white/10 pb-10 pt-6 text-sm text-slate-400">
-        <div class="mx-auto flex max-w-7xl flex-col gap-4 px-4 sm:px-6 lg:px-8">
+        <div class="app-width flex flex-col gap-4">
             {% if changelog_preview %}
             <div class="rounded-3xl border border-white/10 bg-white/5 p-4">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

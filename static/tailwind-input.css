@@ -1,3 +1,10 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+    .app-width {
+        width: 90%;
+        margin-inline: auto;
+    }
+}

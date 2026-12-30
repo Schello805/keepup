@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#07111f" id="wall-theme-color">
     <title>{{ settings.app_name }} Status-Wall</title>
     <link rel="icon" type="image/png" href="/static/logo.png">
-    <link rel="stylesheet" href="/static/keepup.css">
+    <link rel="stylesheet" href="/static/keepup.css?v={{ keepup_css_version }}">
     <style>
         body { background: radial-gradient(circle at 15% 0%, rgba(14,165,233,.16), transparent 32%), radial-gradient(circle at 90% 15%, rgba(16,185,129,.12), transparent 28%), #07111f; }
         .wall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -98,7 +98,7 @@
     </style>
 </head>
 <body data-wall-size="medium" class="min-h-screen text-slate-100">
-    <main class="mx-auto min-h-screen max-w-[1800px] p-2 sm:p-3">
+    <main class="app-width min-h-screen py-2 sm:py-3">
         <header class="sticky top-2 z-20 mb-2 overflow-hidden rounded-2xl border border-sky-300/15 bg-slate-950/90 shadow-panel backdrop-blur-xl">
             <div class="wall-header-main flex flex-col gap-2 px-3 py-2.5">
                 <div class="flex min-w-0 flex-wrap items-center gap-3">

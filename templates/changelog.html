@@ -7,7 +7,7 @@
     <title>{{ settings.app_name }} Änderungen</title>
     <link rel="icon" href="/static/logo.png">
     <link rel="apple-touch-icon" href="/static/logo.png">
-    <link rel="stylesheet" href="/static/keepup.css">
+    <link rel="stylesheet" href="/static/keepup.css?v={{ keepup_css_version }}">
     <style>
         :root { color-scheme: dark; }
         html {
@@ -24,7 +24,7 @@
     </style>
 </head>
 <body class="min-h-screen text-slate-100">
-    <main class="mx-auto max-w-7xl px-4 pb-28 pt-4 sm:px-6 sm:pb-12 lg:px-8">
+    <main class="app-width pb-28 pt-4 sm:pb-12">
         {{ render_page_header("Changelog", active_page) }}
         {{ render_toast(toast) }}
 

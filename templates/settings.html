@@ -65,7 +65,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ settings.app_name }} Einstellungen</title>
     <link rel="icon" type="image/png" href="/static/logo.png">
-    <link rel="stylesheet" href="/static/keepup.css">
+    <link rel="stylesheet" href="/static/keepup.css?v={{ keepup_css_version }}">
     <script src="https://unpkg.com/htmx.org@1.9.12"></script>
     <style>
         :root { color-scheme: dark; }
@@ -96,7 +96,7 @@
     </style>
 </head>
 <body class="min-h-screen text-slate-100">
-    <main class="mx-auto max-w-7xl px-4 pb-28 pt-4 sm:px-6 sm:pb-12 lg:px-8">
+    <main class="app-width pb-28 pt-4 sm:pb-12">
         {{ render_toast(toast) }}
         {{ render_page_header("Einstellungen", active_page) }}
 
