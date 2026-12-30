@@ -1366,7 +1366,7 @@
             target.setSelectionRange(target.value.length, target.value.length);
         }
 
-        function loadDevices(form, selfId = "") {
+        function loadDevices(form, selfId = "", retryMissing = false) {
             const section = form.querySelector("[data-devices]");
             const list = section.querySelector("[data-device-list]");
             const status = section.querySelector("[data-device-status]");
@@ -1374,10 +1374,10 @@
             const refresh = section.querySelector("[data-device-refresh]");
             const template = section.querySelector("template");
             const panel = form.closest(".monitor-modal");
-            search.value = "";
+            if (!retryMissing) search.value = "";
             list.replaceChildren();
             const buttons = new Map();
-            let pending = false;
+            let pendingCount = 0;
             let hasNewDevices = false;
             let attempt = 0;
             function filter() {
@@ -1391,7 +1391,7 @@
                     : !count ? "Keine passenden Geräte."
                     : `${count} ${count === 1 ? "Gerät" : "Geräte"} · Anklicken, um das Ziel zu ersetzen.`;
                 if (!query && buttons.size && !hasNewDevices) status.textContent += " Dem Server sind keine weiteren Geräte im lokalen Netz bekannt.";
-                if (pending && attempt < 5) status.textContent += " DNS-Namen werden geladen …";
+                if (pendingCount) status.textContent += ` DNS-Abfragen offen: ${pendingCount}`;
             }
             search.oninput = filter;
             search.onkeydown = event => {
@@ -1401,7 +1401,8 @@
                 if (panel.classList.contains("hidden") || refresh.onclick !== reload) return;
                 refresh.disabled = true;
                 try {
-                    const response = await fetch("/api/devices", {cache: "no-store"});
+                    const url = retryMissing && !attempt ? "/api/devices?retry_missing=true" : "/api/devices";
+                    const response = await fetch(url, {cache: "no-store"});
                     if (!response.ok) throw new Error();
                     const data = await response.json();
                     if (panel.classList.contains("hidden") || refresh.onclick !== reload) return;
@@ -1409,7 +1410,10 @@
                         monitorId: String(m.id), monitorParentId: String(m.parent_id || ""),
                         monitorName: m.name, monitorTarget: m.target, monitorDns: m.dns_name,
                     }));
-                    fillParentOptions(form, form.elements.parent_id.value, selfId, options);
+                    if (!attempt || document.activeElement !== form.elements.parent_id) {
+                        fillParentOptions(form, form.elements.parent_id.value, selfId, options);
+                    }
+                    const pending = new Set(data.pending_hosts || []);
                     const hosts = new Set(data.devices.map(device => device.host));
                     for (const [host, button] of buttons) {
                         if (hosts.has(host)) continue;
@@ -1432,20 +1436,23 @@
                         button.dataset.monitored = String(monitored);
                         button.querySelector("[data-monitor-badge]").hidden = !monitored;
                         button.querySelector("[data-device-name]").textContent = label;
-                        button.lastElementChild.textContent = addresses.filter(value => value !== label).join(" · ") || (name ? "Bekannter Monitor" : "Lokales Gerät");
+                        const details = addresses.filter(value => value !== label);
+                        if (pending.has(device.host)) details.push("DNS-Name wird gesucht …");
+                        else if (!device.dns_name && !monitored) details.push("Kein DNS-Name gefunden");
+                        button.lastElementChild.textContent = details.join(" · ") || "Bekannter Monitor";
                     }
-                    pending = data.pending;
+                    pendingCount = pending.size;
                     hasNewDevices = data.devices.some(device => !device.names.length);
                     attempt++;
                     filter();
-                    if (pending && attempt < 5) window.setTimeout(update, attempt * 800);
+                    if (pendingCount) window.setTimeout(update, Math.min(4000, attempt * 600));
                 } catch {
                     if (refresh.onclick === reload) status.textContent = "Gerätevorschläge konnten nicht geladen werden.";
                 } finally {
                     if (refresh.onclick === reload) refresh.disabled = false;
                 }
             }
-            const reload = () => loadDevices(form, selfId);
+            const reload = () => loadDevices(form, selfId, true);
             refresh.onclick = reload;
             status.textContent = "Geräte werden geladen …";
             update();

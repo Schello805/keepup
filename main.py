@@ -1190,6 +1190,7 @@ def _humanize_commit_subject(subject: str) -> str:
     normalized = subject.strip().rstrip(".")
     lower = normalized.lower()
     translations = (
+        ("prioritize dns names for new device suggestions", "KeepUp fragt die DNS-Namen neuer Geräte zuerst ab und zeigt auch später eintreffende Namen in den Vorschlägen an."),
         ("suggest local devices and show dns names", "Beim Einrichten schlägt KeepUp bekannte Geräte vor. DNS-Namen ergänzen die eigenen Monitornamen und sind durchsuchbar."),
         ("add monitor dependencies, tcp checks and duplication", "Monitore können jetzt von anderen Monitoren abhängen, TCP-Ports prüfen und als Vorlage für eine Kopie dienen."),
         ("build and commit updated static keepup css", "Das kompilierte CSS-Bundle für das Dashboard wurde aktualisiert und synchronisiert."),
@@ -2087,8 +2088,9 @@ async def all_monitor_details(request: Request) -> JSONResponse:
 
 
 @app.get("/api/devices")
-def suggested_devices() -> JSONResponse:
-    return JSONResponse(device_options(list_device_monitors()), headers={"Cache-Control": "no-store"})
+def suggested_devices(retry_missing: bool = False) -> JSONResponse:
+    options = device_options(list_device_monitors(), retry_missing=retry_missing)
+    return JSONResponse(options, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/monitors")

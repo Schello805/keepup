@@ -71,7 +71,9 @@ Bei einer Root-Shell kann das führende `sudo` entfallen. Für macOS oder einen 
 
 KeepUp zeigt zuerst weitere Geräte aus der lokalen IPv4-Nachbartabelle (ARP) des Servers an, danach die gespeicherten Monitorziele. **Aktualisieren** liest die Tabelle erneut ein. Sie enthält nur Geräte, die der Server im selben Netz kennt. In einem Container oder einem anderen Subnetz kann die Liste daher kurz sein. KeepUp führt keinen Netzwerkscan aus. Wer Zugriff auf KeepUp hat, kann die Vorschläge sehen.
 
-Für IP-Adressen fragt KeepUp im Hintergrund den DNS-Namen über die Namensauflösung des Servers ab (Reverse DNS). Wenn ein Name verfügbar ist, erscheint er bei den Vorschlägen, in **Abhängig von** und auf den Monitorkarten. Du kannst im Dashboard auch danach suchen. Ohne passenden Eintrag bleibt die IP sichtbar. KeepUp speichert positive Antworten für 15 Minuten und fehlende Einträge für 2 Minuten im Arbeitsspeicher.
+Beim Öffnen der Vorschläge fragt KeepUp die DNS-Namen neuer Geräte zuerst ab (Reverse DNS). Sobald ein Name vorliegt, steht er über der IP-Adresse. Die Liste zeigt an, welche Abfragen noch laufen und für welche Geräte kein Name gefunden wurde. Grün markierte Geräte mit **✓ Monitor** sind bereits eingerichtet. DNS-Namen erscheinen auch unter **Abhängig von** und auf den Monitorkarten. Du kannst im Dashboard danach suchen.
+
+Wenn die Namensauflösung des Servers für eine lokale IP keinen Namen liefert, versucht KeepUp unter Linux zusätzlich mDNS über Avahi, sofern der Dienst läuft und `/usr/bin/avahi-resolve-address` installiert ist. Ohne Antwort bleibt die IP sichtbar. KeepUp speichert Namen für 15 Minuten und fehlende Einträge für 2 Minuten im Arbeitsspeicher. Mit **Aktualisieren** kannst du fehlende Namen bereits nach 5 Sekunden erneut abfragen.
 
 **TCP-Port prüfen.** Wähle als Typ **TCP-Port** und trage Host und Port zusammen ins Zielfeld ein, etwa `nas.local:22`, `192.168.1.20:1883` oder `[::1]:443`. KeepUp öffnet eine TCP-Verbindung und schließt sie direkt wieder. Ein erfolgreicher Check zeigt, dass der Port Verbindungen annimmt. Für eine Prüfung der Webantwort oder ihres Inhalts verwende HTTP/S.
 

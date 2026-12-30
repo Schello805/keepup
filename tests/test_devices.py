@@ -1,5 +1,6 @@
 import json
 import socket
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -73,7 +74,8 @@ class DeviceTests(unittest.TestCase):
             lookup.assert_called_once_with("10.0.0.1")
 
     def test_missing_dns_is_cached_and_retried(self):
-        with patch.object(devices, "local_neighbors", return_value=["10.0.0.1"]), \
+        with patch.object(devices, "_local_name", return_value=""), \
+                patch.object(devices, "local_neighbors", return_value=["10.0.0.1"]), \
                 patch.object(socket, "gethostbyaddr", side_effect=[socket.herror(), ("nas.lan", [], [])]) as lookup:
             for _ in range(2):
                 result = devices.device_options([])
@@ -82,6 +84,49 @@ class DeviceTests(unittest.TestCase):
             started, query = devices._cache["10.0.0.1"]
             devices._cache["10.0.0.1"] = (started - 121, query)
             self.assertEqual(devices.device_options([])["devices"][0]["dns_name"], "nas.lan")
+
+    def test_device_list_tracks_slow_names_and_prioritizes_new_hosts(self):
+        slow = devices.Future()
+        fast = devices.Future()
+        fast.set_result("router.lan")
+        monitor = dict(id=1, name="Router", type="ping", target="10.0.0.1", parent_id=None)
+        with patch.object(devices, "local_neighbors", return_value=["10.0.0.2"]), \
+                patch.object(devices, "_lookup", side_effect=lambda host, **kw: slow if host.endswith("2") else fast) as lookup:
+            data = devices.device_options([monitor])
+            self.assertEqual(lookup.call_args_list[0].args[0], "10.0.0.2")
+            self.assertEqual(data["pending_hosts"], ["10.0.0.2"])
+            slow.set_result("drucker.local")
+            data = devices.device_options([monitor])
+            self.assertEqual(data["pending_hosts"], [])
+            self.assertEqual(data["devices"][0]["dns_name"], "drucker.local")
+
+    def test_manual_refresh_retries_only_missing_names(self):
+        with patch.object(devices, "local_neighbors", return_value=["10.0.0.1"]), \
+                patch.object(devices, "_reverse_dns", side_effect=["", "nas.lan"]) as lookup:
+            devices.device_options([])
+            for name in ("", "nas.lan", "nas.lan"):
+                result = devices.device_options([], retry_missing=True)
+                self.assertEqual(result["devices"][0]["dns_name"], name)
+                started, query = devices._cache["10.0.0.1"]
+                devices._cache["10.0.0.1"] = (started - 6, query)
+            self.assertEqual(lookup.call_count, 2)
+
+    def test_avahi_fallback_only_for_private_ips_with_matching_answer(self):
+        with patch.object(devices.sys, "platform", "linux"), \
+                patch.object(Path, "is_file", return_value=True), \
+                patch.object(socket, "gethostbyaddr", side_effect=socket.herror()), \
+                patch.object(subprocess, "run") as run:
+            self.assertEqual(devices._reverse_dns("8.8.8.8"), "")
+            run.assert_not_called()
+            run.return_value.stdout = b"10.0.0.2\tdrucker.local.\n"
+            self.assertEqual(devices._reverse_dns("10.0.0.2"), "drucker.local")
+            self.assertEqual(devices._reverse_dns("10.0.0.3"), "")
+            run.side_effect = subprocess.TimeoutExpired("avahi-resolve-address", 1.5)
+            self.assertEqual(devices._reverse_dns("10.0.0.3"), "")
+
+    def test_alias_used_when_resolver_returns_numeric_name(self):
+        with patch.object(socket, "gethostbyaddr", return_value=("10.0.0.2", ["nas.home."], [])):
+            self.assertEqual(devices._reverse_dns("10.0.0.2"), "nas.home")
 
     def test_suggestions_and_secondary_names_do_not_change_settings(self):
         with tempfile.TemporaryDirectory() as tmp, \

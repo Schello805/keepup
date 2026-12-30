@@ -82,12 +82,46 @@ def monitor_hosts(monitor: dict) -> list[str]:
     return result
 
 
+def _valid_name(name: str) -> str:
+    name = name.rstrip(".")
+    if not re.fullmatch(r"\w[\w.-]{0,252}", name):
+        return ""
+    try:
+        ip_address(name)
+    except ValueError:
+        return name
+    return ""
+
+
+def _local_name(address: str) -> str:
+    """Ask the local Avahi daemon when Linux's system resolver lacks a name."""
+    ip = ip_address(address)
+    if not (sys.platform.startswith("linux") and ip.is_private and not ip.is_loopback
+            and not ip.is_unspecified and not ip.is_reserved and not ip.is_multicast):
+        return ""
+    command = "/usr/bin/avahi-resolve-address"
+    if not Path(command).is_file():
+        return ""
+    try:
+        result = subprocess.run([command, address], capture_output=True, timeout=1.5, check=True)
+        fields = result.stdout.decode(errors="replace").strip().split()
+        if len(fields) == 2 and fields[0] == address:
+            return _valid_name(fields[1])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
 def _reverse_dns(address: str) -> str:
     try:
-        name = socket.gethostbyaddr(address)[0].rstrip(".")
+        name, aliases, _ = socket.gethostbyaddr(address)
+        for candidate in (name, *aliases):
+            valid = _valid_name(candidate)
+            if valid:
+                return valid
     except (OSError, ValueError, OverflowError):
-        return ""
-    return name if name != address and re.fullmatch(r"\w[\w.-]{0,252}", name) else ""
+        pass
+    return _local_name(address)
 
 
 # Never wait for the OS resolver on the dashboard or in a monitor check.
@@ -96,7 +130,7 @@ _lock = threading.Lock()
 _cache: OrderedDict[str, tuple[float, Future]] = OrderedDict()
 
 
-def _lookup(host: str) -> Optional[Future]:
+def _lookup(host: str, *, retry_missing: bool = False) -> Optional[Future]:
     try:
         ip_address(host)
     except ValueError:
@@ -108,7 +142,8 @@ def _lookup(host: str) -> Optional[Future]:
         now = time.monotonic()
         if host in _cache:
             started, future = _cache[host]
-            if not future.done() or now - started < (900 if future.result() else 120):
+            missing_ttl = 5 if retry_missing else 120
+            if not future.done() or now - started < (900 if future.result() else missing_ttl):
                 _cache.move_to_end(host)
                 return future
             del _cache[host]
@@ -135,7 +170,7 @@ def monitor_dns_name(monitor: dict, on_resolved: Optional[Callable] = None) -> s
     return ""
 
 
-def device_options(monitors: list[dict]) -> dict:
+def device_options(monitors: list[dict], *, retry_missing: bool = False) -> dict:
     by_host = {}
     for monitor in monitors:
         for host in monitor_hosts(monitor):
@@ -143,15 +178,19 @@ def device_options(monitors: list[dict]) -> dict:
     for address in local_neighbors():
         by_host.setdefault(address, [])
 
-    queries = {host: _lookup(host) for host in by_host}
+    # Give new devices priority over known monitors on a cold DNS cache.
+    queries = {
+        host: _lookup(host, retry_missing=retry_missing)
+        for host in sorted(by_host, key=lambda key: bool(by_host[key]))
+    }
     wait([item for item in queries.values() if item], timeout=0.25)
     devices = []
-    pending = False
+    pending_hosts = []
     for host, query in queries.items():
         if query and query.done():
             dns = query.result()
         else:
-            pending = True
+            pending_hosts.append(host)
             dns = ""
         names = by_host[host] or by_host.get(dns.lower(), [])
         devices.append({"host": host, "dns_name": dns, "names": names})
@@ -163,5 +202,6 @@ def device_options(monitors: list[dict]) -> dict:
              "target": m["target"], "dns_name": monitor_dns_name(m)}
             for m in monitors
         ],
-        "pending": pending,
+        "pending": bool(pending_hosts),
+        "pending_hosts": pending_hosts,
     }
