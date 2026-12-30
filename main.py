@@ -27,6 +27,7 @@ from fastapi.templating import Jinja2Templates
 import httpx
 
 from database import (
+    HISTORY_LIMIT,
     cleanup_old_checks,
     export_backup,
     get_database_metrics,
@@ -1190,6 +1191,7 @@ def _humanize_commit_subject(subject: str) -> str:
     normalized = subject.strip().rstrip(".")
     lower = normalized.lower()
     translations = (
+        ("restore dashboard check history bars after updates", "Die farbigen Balken der letzten Checks bleiben auch nach einem Update sichtbar."),
         ("compact dashboard cards while keeping rows aligned", "Kompaktere Monitorkarten zeigen Antwortzeit und Verfügbarkeit nebeneinander und nutzen die volle Breite für den Verlauf."),
         ("prioritize dns names for new device suggestions", "KeepUp fragt die DNS-Namen neuer Geräte zuerst ab und zeigt auch später eintreffende Namen in den Vorschlägen an."),
         ("suggest local devices and show dns names", "Beim Einrichten schlägt KeepUp bekannte Geräte vor. DNS-Namen ergänzen die eigenen Monitornamen und sind durchsuchbar."),
@@ -1840,6 +1842,10 @@ configure_system_routes(get_db, scheduler)
 app.include_router(system_router)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.globals.update(
+    history_limit=HISTORY_LIMIT,
+    keepup_css_version=hashlib.sha256((BASE_DIR / "static" / "keepup.css").read_bytes()).hexdigest()[:12],
+)
 
 
 def render_template(request: Request, name: str, context: dict[str, Any]) -> HTMLResponse:

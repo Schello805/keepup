@@ -127,6 +127,23 @@ class DashboardCacheTests(unittest.TestCase):
         self.assertNotIn("-%", html)
         self.assertNotIn("Noch keine Historie", html)
 
+    def test_ping_history_has_a_column_and_colored_bar_for_each_check(self):
+        history = ["up"] * (main.HISTORY_LIMIT - 2) + ["down", "unknown"]
+        monitor = dict(id=1, name="Router", type="ping", target="10.0.0.1",
+                       display_status="up", history=history, interval=60)
+        html = main.render_template_content("index.html", {
+            "settings": {"refresh_interval": 30}, "summary": {"categories": []},
+            "active_page": "dashboard",
+        })
+        self.assertIn(f"grid-template-columns: repeat({len(history)}, minmax(0, 1fr))", html)
+        self.assertRegex(html, r'/static/keepup\.css\?v=[0-9a-f]{12}')
+        cards = main.render_template_content("index.html", {"partial": "cards-inner", "monitors": [monitor]})
+        bars = cards.split('<div class="check-history">', 1)[1].split('</div>', 1)[0]
+        self.assertEqual(bars.count("uptime-bar"), len(history))
+        self.assertEqual(bars.count("bg-emerald-400"), len(history) - 2)
+        self.assertIn("bg-rose-400", bars)
+        self.assertIn("bg-amber-400", bars)
+
     def test_dashboard_snapshot_renders_top_and_cards_from_same_context(self):
         context = {"summary": {"total": 2}, "monitors": [{"id": 1}, {"id": 2}]}
 
@@ -195,6 +212,7 @@ class DashboardCacheTests(unittest.TestCase):
         with (
             patch.object(main, "get_settings", return_value={"app_timezone": "UTC"}),
             patch.object(main, "peek_dashboard_snapshot", return_value=snapshot),
+            patch.object(main, "_changelog_cache", {"items": []}),
             patch.object(main, "get_monitor_summary") as monitor_summary,
             patch.object(main, "get_monitor_group_summary") as group_summary,
             patch.object(main, "get_changelog_items") as changelog,
