@@ -254,55 +254,108 @@
     </div>
 {%- endmacro %}
 
+{% macro card_header(monitor, status, type_label, categories, pending=false) -%}
+    <div class="card-heading shrink-0">
+        <div class="card-title flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+                <div class="flex h-[22px] items-center gap-2">
+                    <span class="inline-flex h-2.5 w-2.5 shrink-0 rounded-full {{ status_dot_classes(status) }}"></span>
+                    <p data-card-type class="shrink-0 text-xs uppercase tracking-wider text-slate-300">{{ type_label }}</p>
+                    <div class="category-chips-container" title="{{ categories|join(', ') }}">
+                        {% for category in categories %}<span>{{ category }}</span>{% endfor %}
+                    </div>
+                </div>
+                <h3 class="h-7 truncate text-xl font-semibold" title="{{ monitor.name }}">{{ monitor.name }}</h3>
+            </div>
+            <div class="card-front-interactive flex shrink-0 items-center gap-2" onclick="event.stopPropagation()">
+                <span class="rounded-full px-3 py-1 text-xs font-semibold uppercase {{ status_pill_classes(status) }}">{{ status }}</span>
+                {% if not pending %}
+                <form action="/monitors/{{ monitor.id }}/run" method="post" class="js-monitor-run">
+                    <button type="submit" aria-label="Monitor jetzt prüfen" title="Jetzt prüfen" class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-slate-100 transition hover:bg-white/15">
+                        <svg data-run-icon xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66M20 4v6h-6"/>
+                        </svg>
+                        <svg data-run-spinner xmlns="http://www.w3.org/2000/svg" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-80" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"></path>
+                        </svg>
+                        <span class="sr-only">Jetzt prüfen</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        <p data-card-target class="h-5 truncate text-sm text-slate-300" title="{{ monitor.target }}">{{ monitor.target }}</p>
+        <div class="flex h-4 items-center justify-between gap-2 text-xs">
+            <p data-card-dns class="h-4 truncate text-sky-200" title="{{ monitor.dns_name or '' }}">
+                {% if monitor.dns_name and monitor.dns_name|lower != monitor.name|lower and monitor.dns_name|lower not in monitor.target|lower %}DNS · {{ monitor.dns_name }}{% endif %}
+            </p>
+            <p data-card-ping class="h-4 truncate text-slate-400" title="{{ monitor.ping_target or '' }}">
+                {% if monitor.ping_enabled %}Ping: {{ monitor.ping_target if monitor.ping_target and monitor.ping_target != monitor.target else 'wie Ziel' }}{% endif %}
+            </p>
+        </div>
+        <div class="flex h-4 items-center justify-between gap-1 text-xs">
+            <p data-card-parent title="{{ ('Abhängig von ' ~ monitor.parent_name) if monitor.parent_name else '' }}" class="h-4 truncate {{ 'text-amber-200' if monitor.blocked_by else 'text-sky-200' }}">
+                {% if monitor.blocked_by %}Folgealarme aus · {{ monitor.blocked_by }} offline{% elif monitor.parent_name %}Abhängig von {{ monitor.parent_name }}{% endif %}
+            </p>
+            {% if status == 'down' and monitor.last_change_at %}
+            <span class="shrink-0 text-rose-200" title="Offline seit">seit {{ monitor.last_change_at }}</span>
+            {% elif pending or monitor.cache_refresh_running or (status == 'unknown' and monitor.enabled and not monitor.last_checked_at) %}
+            <span class="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-slate-200">
+                <span class="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+                <span data-check-label>{{ 'Wird aktualisiert' if monitor.cache_refresh_running else 'Erster Check läuft' }}</span>
+            </span>
+            {% endif %}
+        </div>
+    </div>
+{%- endmacro %}
+
 {% macro card_metrics(monitor) -%}
     {% set _warn_val = 300 if monitor.type == 'http' else 60 %}
     {% set _crit_val = 1000 if monitor.type == 'http' else 200 %}
     {% set _rt = monitor.last_response_time|default(none) %}
     {% set _rt_class = 'text-rose-300' if _rt and _rt >= _crit_val else 'text-amber-200' if _rt and _rt >= _warn_val else 'text-slate-300' %}
-    <div class="mt-2 flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/25 px-3 py-1.5 text-xs">
-        <span class="uppercase tracking-wide text-slate-400">Antwortzeit</span>
-        <span class="font-medium {{ _rt_class }}">
-            {% if _rt is not none %}{{ "%.0f"|format(_rt) }} ms{% endif %}
-        </span>
-    </div>
-    <div class="mt-2 grid grid-cols-3 gap-2 text-xs flex-shrink-0">
+    <div class="card-metrics mt-2 grid shrink-0 divide-x divide-white/10 rounded-xl bg-slate-950/45 py-2 text-center tabular-nums">
+        <div>
+            <p class="h-4 text-[10px] uppercase tracking-wide text-slate-400">Antwortzeit</p>
+            <p class="mt-0.5 h-5 text-sm font-semibold {{ _rt_class }}">{% if _rt is not none %}{{ "%.0f"|format(_rt) }} ms{% endif %}</p>
+        </div>
         {% set days = monitor.uptime_since_days|default(none) %}
         {% for label, value in [
             ('Seit ' ~ days ~ ' T' if days is not none else '', monitor.uptime_since_created),
             ('30 Tage', monitor.uptime_30d),
             ('Aktuell', monitor.uptime_percentage)
         ] %}
-        <div class="rounded-xl bg-slate-950/45 p-2 text-center">
+        <div>
             <p class="h-4 truncate text-[10px] uppercase tracking-wide text-slate-400">{{ label }}</p>
             <p class="mt-0.5 h-5 text-sm font-semibold text-slate-100">{% if value is number %}{{ value }}%{% endif %}</p>
         </div>
         {% endfor %}
     </div>
-    <div class="mt-2 flex-shrink-0">
-        <div class="mb-1.5 flex h-4 items-center justify-between whitespace-nowrap text-xs uppercase tracking-wide text-slate-400">
+    <div class="mt-2 shrink-0">
+        <div class="mb-1.5 flex h-4 items-center justify-between whitespace-nowrap text-xs text-slate-400">
             <span>{% if monitor.history %}Letzte {{ monitor.history|length }} Checks{% endif %}</span>
-            <span>{% if monitor.interval %}{{ monitor.effective_interval or monitor.interval }}s Intervall{% endif %}</span>
+            {% if monitor.is_flapping %}
+                <span class="rounded-full bg-amber-500/10 px-1.5 text-[11px] font-semibold text-amber-100" title="Häufige Statuswechsel">Flapping<span class="card-extra"> erkannt</span></span>
+            {% endif %}
+            <span>{% if monitor.interval %}Alle {{ monitor.effective_interval or monitor.interval }} s{% endif %}</span>
         </div>
-        <div class="flex h-[22px] items-end gap-1">
+        <div class="grid h-5 grid-cols-[repeat(30,minmax(0,1fr))] gap-1">
             {% for item in monitor.history %}
-            <span class="uptime-bar {% if item == 'up' %}bg-emerald-400{% elif item == 'down' %}bg-rose-400{% else %}bg-amber-400{% endif %}" title="{{ item }}"></span>
+            <span class="uptime-bar rounded-full {% if item == 'up' %}bg-emerald-400{% elif item == 'down' %}bg-rose-400{% else %}bg-amber-400{% endif %}" title="{{ item }}"></span>
             {% endfor %}
         </div>
-        <div class="mt-2 space-y-1 text-xs leading-tight text-slate-300">
-            <div class="h-4 truncate">
-                {% if monitor.last_success_at %}<span class="text-slate-400">Letzter Erfolg:</span>
-                <span class="ml-1 font-medium text-slate-200">{{ monitor.last_success_at }}</span>{% endif %}
-            </div>
-            <div class="h-4 truncate">
-                {% if monitor.last_down_at %}<span class="text-slate-400">Letztes Nicht-Erreichen:</span>
-                <span class="ml-1 font-medium text-slate-200">{{ monitor.last_down_at }}</span>{% endif %}
-            </div>
-            <div class="flex h-4 items-center justify-between gap-1">
-                {% if monitor.outage_hours %}
-                <span class="truncate text-slate-400">Ausfallzeit: <span class="ml-1 font-medium text-slate-200">{{ monitor.outage_hours }}</span></span>
+        <div class="mt-2 space-y-0.5 text-xs leading-4 text-slate-400">
+            <div class="flex h-4 justify-between">
+                {% if monitor.last_success_at %}
+                <span>Letzter Erfolg</span>
+                <span class="font-medium tabular-nums text-slate-200">{{ monitor.last_success_at }}</span>
                 {% endif %}
-                {% if monitor.is_flapping %}
-                <span class="ml-auto shrink-0 rounded-full bg-amber-500/10 px-2 font-semibold text-amber-100">Flapping erkannt</span>
+            </div>
+            <div class="flex h-4 justify-between gap-1">
+                {% if monitor.last_down_at %}
+                <span class="truncate" title="Letztes Nicht-Erreichen{% if monitor.outage_hours %} · Ausfallzeit {{ monitor.outage_hours }}{% endif %}">{% if monitor.outage_hours %}<span class="card-extra">Letzter </span>Ausfall · {{ monitor.outage_hours }}{% else %}Letzter Ausfall{% endif %}</span>
+                <span class="shrink-0 font-medium tabular-nums text-slate-200">{{ monitor.last_down_at }}</span>
                 {% endif %}
             </div>
         </div>
@@ -316,69 +369,13 @@
             {% set status = monitor.display_status %}
             {% set card_classes = 'border-slate-400/20 bg-slate-400/10' if status == 'paused' else 'border-emerald-300/35 bg-emerald-500/20' if status == 'up' else 'border-rose-300/35 bg-rose-500/20' if status == 'down' else 'border-amber-300/35 bg-amber-500/20' %}
             {% set monitor_type_label = ('PING + HTTP' if monitor.ping_mode == 'and' else 'PING oder HTTP') if monitor.ping_enabled else monitor.type|upper %}
-            {% set first_check_running = status == 'unknown' and monitor.enabled and not monitor.last_checked_at %}
-            {% set cache_refresh_running = monitor.cache_refresh_running %}
             {% set monitor_categories = monitor.categories or ([monitor.category|trim] if monitor.category else []) %}
             {% set category_label = monitor_categories|join(' ') %}
             {% set category_keys = monitor_categories|map('lower')|join('|') %}
             <article data-alert-deferred="{{ 1 if monitor.alert_deferred else 0 }}" data-monitor-status="{{ status }}" data-monitor-category="{{ monitor_categories[0]|lower if monitor_categories else '__none__' }}" data-monitor-categories="|{{ category_keys }}|" data-monitor-search="{{ (monitor.name ~ ' ' ~ category_label ~ ' ' ~ monitor.target ~ ' ' ~ (monitor.ping_target or '') ~ ' ' ~ (monitor.dns_name or ''))|lower }}" data-monitor-name="{{ monitor.name|lower }}" data-monitor-response-time="{{ monitor.last_response_time if monitor.last_response_time is not none else -1 }}" data-monitor-uptime="{{ monitor.uptime_percentage if monitor.uptime_percentage is not none else -1 }}" data-monitor-created="{{ monitor.created_at or monitor.id }}" data-monitor-status-rank="{{ 0 if status == 'down' else 1 if status == 'unknown' else 2 if status == 'paused' else 3 }}" data-monitor-order="{{ loop.index0 }}" data-monitor-id="{{ monitor.id }}" class="monitor-card perspective-1000 flex min-w-0 cursor-pointer transition duration-500" onclick="handleMonitorCardClick(event, '{{ monitor.id }}')">
                 <div id="card-inner-{{ monitor.id }}" class="relative flex min-w-0 w-full flex-1 transition-transform duration-500 preserve-3d">
                     <div class="card-front backface-hidden w-full h-full flex flex-col rounded-3xl border {{ card_classes }} p-3 shadow-panel card-sheen">
-                        <div class="flex items-start justify-between gap-3 flex-shrink-0">
-                            <div class="min-w-0">
-                                <div class="mb-1.5 flex items-center gap-2">
-                                    <span class="inline-flex h-3 w-3 shrink-0 rounded-full {{ status_dot_classes(status) }}"></span>
-                                    <p class="truncate text-xs uppercase tracking-[0.25em] text-slate-400">{{ monitor_type_label }}</p>
-                                </div>
-                                <div class="category-chips-container" title="{{ monitor_categories|join(', ') }}">
-                                    {% for category in monitor_categories %}<span>{{ category }}</span>{% endfor %}
-                                </div>
-                                <p title="{{ ('Abhängig von ' ~ monitor.parent_name) if monitor.parent_name else '' }}" class="mb-1 h-4 truncate text-xs {{ 'text-amber-200' if monitor.blocked_by else 'text-sky-200' }}" data-card-parent>
-                                    {% if monitor.blocked_by %}Folgealarme aus · {{ monitor.blocked_by }} offline{% elif monitor.parent_name %}Abhängig von {{ monitor.parent_name }}{% endif %}
-                                </p>
-                                <h3 class="truncate text-xl font-semibold">{{ monitor.name }}</h3>
-                                <p data-card-target class="h-5 truncate text-sm text-slate-400">{{ monitor.target }}</p>
-                                <p data-card-dns class="h-4 truncate text-xs text-sky-200" title="{{ monitor.dns_name or '' }}">
-                                    {% if monitor.dns_name and monitor.dns_name|lower != monitor.name|lower and monitor.dns_name|lower not in monitor.target|lower %}DNS · {{ monitor.dns_name }}{% endif %}
-                                </p>
-                                <p data-card-ping class="h-4 truncate text-xs text-slate-500">
-                                    {% if monitor.ping_enabled %}Ping: {{ monitor.ping_target or 'Hostname der URL' }}{% endif %}
-                                </p>
-                            </div>
-                            <div class="card-front-interactive flex flex-col items-end gap-1.5" onclick="event.stopPropagation()">
-                                <div class="flex items-center gap-2">
-                                    <span class="rounded-full px-3 py-1 text-xs font-semibold uppercase {{ status_pill_classes(status) }}">
-                                        {{ status }}
-                                    </span>
-                                    <form action="/monitors/{{ monitor.id }}/run" method="post" class="js-monitor-run">
-                                        <button type="submit" aria-label="Monitor jetzt prüfen" title="Jetzt prüfen" class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-slate-100 transition hover:bg-white/15">
-                                            <svg data-run-icon xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66M20 4v6h-6"/>
-                                            </svg>
-                                            <svg data-run-spinner xmlns="http://www.w3.org/2000/svg" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                                <path class="opacity-80" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"></path>
-                                            </svg>
-                                            <span class="sr-only">Jetzt prüfen</span>
-                                        </button>
-                                    </form>
-                                </div>
-                                {% if cache_refresh_running %}
-                                <span class="inline-flex items-center gap-1.5 text-[10px] whitespace-nowrap text-sky-100/90">
-                                    <span class="h-3 w-3 rounded-full border-2 border-sky-200/30 border-t-sky-200 animate-spin"></span>
-                                    Wird aktualisiert
-                                </span>
-                                {% elif status == 'down' and monitor.last_change_at %}
-                                <span class="text-[10px] whitespace-nowrap text-rose-300 opacity-80" title="Offline seit">seit {{ monitor.last_change_at }}</span>
-                                {% elif first_check_running %}
-                                <span class="inline-flex items-center gap-1.5 text-[10px] whitespace-nowrap text-amber-100/90">
-                                    <span class="h-3 w-3 rounded-full border-2 border-amber-200/30 border-t-amber-200 animate-spin"></span>
-                                    Erster Check läuft
-                                </span>
-                                {% endif %}
-                            </div>
-                        </div>
-
+                        {{ card_header(monitor, status, monitor_type_label, monitor_categories) }}
                         {{ card_metrics(monitor) }}
 
                         <div class="card-front-interactive mt-2 flex flex-wrap gap-1 min-[360px]:gap-2 cursor-default" onclick="event.stopPropagation()">
@@ -470,7 +467,7 @@
             display: flex;
             gap: .25rem;
             height: 1.375rem;
-            margin-bottom: .375rem;
+            min-width: 0;
             overflow-x: auto;
             scrollbar-width: none;
         }
@@ -486,7 +483,26 @@
             font-weight: 600;
             line-height: calc(1.375rem - 2px);
         }
-        .uptime-bar { width: 8px; height: 22px; border-radius: 999px; }
+        .card-front { container-type: inline-size; }
+        .card-metrics { grid-template-columns: 1.2fr repeat(3, 1fr); }
+        @container (max-width: 19rem) {
+            .card-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .375rem; }
+            .card-metrics > :nth-child(3) { border-left: 0; }
+            .card-extra { display: none; }
+            .card-title {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                grid-template-rows: 1.375rem 2.25rem;
+                align-items: center;
+                row-gap: 0;
+            }
+            .card-title > :first-child { display: contents; }
+            .card-title .category-chips-container { flex: 1; }
+            .card-title > :first-child > :first-child { grid-column: 1 / -1; }
+            .card-heading [data-card-type] { letter-spacing: 0; }
+            .card-heading .card-front-interactive { gap: .25rem; }
+            .card-heading .card-front-interactive > span { padding-inline: .5rem; }
+        }
         .card-sheen {
             position: relative;
             overflow: hidden;
@@ -1691,7 +1707,7 @@
                     front.className = "card-front backface-hidden w-full h-full flex flex-col rounded-3xl border border-emerald-300/35 bg-emerald-500/20 p-3 shadow-panel card-sheen";
                 }
                 if (dot) {
-                    dot.className = "inline-flex h-3 w-3 rounded-full bg-emerald-400";
+                    dot.className = "inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400";
                 }
                 if (pill) {
                     pill.className = "rounded-full px-3 py-1 text-xs font-semibold uppercase border border-emerald-400/20 bg-emerald-500/10 text-emerald-100";
@@ -1713,7 +1729,7 @@
                     front.className = "card-front backface-hidden w-full h-full flex flex-col rounded-3xl border border-slate-400/20 bg-slate-400/10 p-3 shadow-panel card-sheen";
                 }
                 if (dot) {
-                    dot.className = "inline-flex h-3 w-3 rounded-full bg-slate-400";
+                    dot.className = "inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-slate-400";
                 }
                 if (pill) {
                     pill.className = "rounded-full px-3 py-1 text-xs font-semibold uppercase border border-slate-400/20 bg-slate-400/10 text-slate-300";
@@ -2132,32 +2148,38 @@
             return parent ? `Abhängig von ${parent.dataset.monitorName}` : "";
         }
 
+        function setCardHeading(card, data) {
+            const nameEl = card.querySelector(".card-front h3");
+            nameEl.textContent = nameEl.title = data.name || "";
+            card.querySelector("[data-card-type]").textContent = data.type_label || data.monitor_type || "";
+            const targetEl = card.querySelector("[data-card-target]");
+            const pingEl = card.querySelector("[data-card-ping]");
+            const dnsEl = card.querySelector("[data-card-dns]");
+            if (targetEl.textContent !== data.target || pingEl.title !== (data.ping_target || "")) {
+                dnsEl.textContent = dnsEl.title = "";
+            }
+            targetEl.textContent = targetEl.title = data.target || "";
+            pingEl.title = data.ping_target || "";
+            const pingTarget = data.ping_target && data.ping_target !== data.target ? data.ping_target : "wie Ziel";
+            pingEl.textContent = data.ping_enabled ? `Ping: ${pingTarget}` : "";
+            const editBtn = card.querySelector("button[data-monitor-name]");
+            if (String(data.parent_id || "") !== (editBtn?.dataset.monitorParentId || "")) {
+                const parent = card.querySelector("[data-card-parent]");
+                parent.title = parent.textContent = parentLabel(data.parent_id);
+                parent.classList.replace("text-amber-200", "text-sky-200");
+            }
+        }
+
         function updateExistingMonitorCard(data) {
             const card = document.querySelector(`[data-monitor-id="${data.id}"]`);
             if (!card) {
                 addPendingMonitorCard(data, { scroll: false });
                 return;
             }
-            const nameEl = card.querySelector(".card-front h3");
-            if (nameEl) nameEl.textContent = data.name || "";
-            card.dataset.monitorName = String(data.name || "").toLowerCase();
-
-            const targetEl = card.querySelector("[data-card-target]");
-            const pingEl = card.querySelector("[data-card-ping]");
-            const dnsEl = card.querySelector("[data-card-dns]");
             const editBtn = card.querySelector("button[data-monitor-name]");
-            if (targetEl.textContent !== data.target || editBtn?.dataset.monitorPingTarget !== (data.ping_target || "")) {
-                dnsEl.textContent = "";
-                dnsEl.title = "";
-            }
-            targetEl.textContent = data.target || "";
-            pingEl.textContent = data.ping_enabled ? `Ping: ${data.ping_target || "Hostname der URL"}` : "";
-            if (String(data.parent_id || "") !== (editBtn?.dataset.monitorParentId || "")) {
-                const parent = card.querySelector("[data-card-parent]");
-                parent.textContent = parentLabel(data.parent_id);
-                parent.title = parent.textContent;
-                parent.classList.replace("text-amber-200", "text-sky-200");
-            }
+            const dnsEl = card.querySelector("[data-card-dns]");
+            setCardHeading(card, data);
+            card.dataset.monitorName = String(data.name || "").toLowerCase();
 
             const categoryLabels = (data.categories || [data.category]).map((item) => String(item || "").trim()).filter(Boolean);
             const categoryLabel = categoryLabels.join(" ");
@@ -2167,11 +2189,6 @@
             card.dataset.monitorSearch = `${data.name || ""} ${dnsEl.title} ${categoryLabel} ${data.target || ""} ${data.ping_target || ""}`.toLowerCase();
 
             setCardCategories(card, categoryLabels);
-
-            const typeLabel = card.querySelector(".card-front p.text-xs.uppercase.tracking-\\[0\\.25em\\]");
-            if (typeLabel && data.type_label) {
-                typeLabel.textContent = data.type_label;
-            }
 
             if (editBtn) {
                 editBtn.dataset.monitorName = data.name || "";
@@ -2208,7 +2225,6 @@
                 return;
             }
             const previousOrder = String(grid.querySelectorAll(".monitor-card").length);
-            const pingLine = monitor.ping_enabled ? `Ping: ${monitor.ping_target || "Hostname der URL"}` : "";
             const categoryLabels = (monitor.categories || [monitor.category]).map((item) => String(item || "").trim()).filter(Boolean);
             const categoryLabel = categoryLabels.join(" ");
             const categoryKey = categoryLabels[0]?.toLowerCase() || "__none__";
@@ -2231,31 +2247,7 @@
             card.innerHTML = `
                 <div id="card-inner-${monitor.id}" class="relative flex min-w-0 w-full flex-1 transition-transform duration-500 preserve-3d">
                     <div class="card-front backface-hidden w-full h-full flex flex-col rounded-3xl border border-amber-300/35 bg-amber-500/20 p-3 shadow-panel card-sheen">
-                        <div class="flex items-start justify-between gap-3 flex-shrink-0">
-                            <div class="min-w-0">
-                                <div class="mb-1.5 flex items-center gap-2">
-                                    <span class="inline-flex h-3 w-3 shrink-0 rounded-full bg-amber-400"></span>
-                                    <p class="truncate text-xs uppercase tracking-[0.25em] text-slate-400">${escapeHtml(monitor.type_label || "UNKNOWN")}</p>
-                                </div>
-                                <div class="category-chips-container"></div>
-                                <p data-card-parent class="mb-1 h-4 truncate text-xs text-sky-200">${escapeHtml(parentLabel(monitor.parent_id))}</p>
-                                <h3 class="truncate text-xl font-semibold">${escapeHtml(monitor.name || "Neuer Monitor")}</h3>
-                                <p data-card-target class="h-5 truncate text-sm text-slate-400">${escapeHtml(monitor.target || "")}</p>
-                                <p data-card-dns class="h-4 truncate text-xs text-sky-200"></p>
-                                <p data-card-ping class="h-4 truncate text-xs text-slate-500">${escapeHtml(pingLine)}</p>
-                            </div>
-                            <div class="card-front-interactive flex flex-col items-end gap-1.5" onclick="event.stopPropagation()">
-                                <div class="flex items-center gap-2">
-                                    <span class="rounded-full px-3 py-1 text-xs font-semibold uppercase border border-amber-400/20 bg-amber-500/10 text-amber-200">
-                                        unknown
-                                    </span>
-                                </div>
-                                <span class="inline-flex items-center gap-1.5 text-[10px] whitespace-nowrap text-amber-100/90">
-                                    <span class="h-3 w-3 rounded-full border-2 border-amber-200/30 border-t-amber-200 animate-spin"></span>
-                                    ${escapeHtml(spinnerTitle)}
-                                </span>
-                            </div>
-                        </div>
+                        {{ card_header({}, 'unknown', '', [], pending=true) }}
                         {{ card_metrics({}) }}
                         <div class="card-front-interactive mt-2 flex flex-wrap gap-1 min-[360px]:gap-2 cursor-default" onclick="event.stopPropagation()">
                             <form action="/monitors/${monitor.id}/toggle" method="post" class="js-monitor-toggle">
@@ -2296,6 +2288,8 @@
                     </div>
                 </div>
             `;
+            setCardHeading(card, monitor);
+            card.querySelector("[data-check-label]").textContent = spinnerTitle;
             setCardCategories(card, categoryLabels);
             syncMonitorOptions(card.querySelector("button[data-monitor-name]"), monitor);
             grid.prepend(card);

@@ -1190,6 +1190,7 @@ def _humanize_commit_subject(subject: str) -> str:
     normalized = subject.strip().rstrip(".")
     lower = normalized.lower()
     translations = (
+        ("compact dashboard cards while keeping rows aligned", "Kompaktere Monitorkarten zeigen Antwortzeit und Verfügbarkeit nebeneinander und nutzen die volle Breite für den Verlauf."),
         ("prioritize dns names for new device suggestions", "KeepUp fragt die DNS-Namen neuer Geräte zuerst ab und zeigt auch später eintreffende Namen in den Vorschlägen an."),
         ("suggest local devices and show dns names", "Beim Einrichten schlägt KeepUp bekannte Geräte vor. DNS-Namen ergänzen die eigenen Monitornamen und sind durchsuchbar."),
         ("add monitor dependencies, tcp checks and duplication", "Monitore können jetzt von anderen Monitoren abhängen, TCP-Ports prüfen und als Vorlage für eine Kopie dienen."),
