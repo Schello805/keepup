@@ -574,6 +574,7 @@
         .backface-hidden { backface-visibility: hidden; }
         .rotate-y-180 { transform: rotateY(180deg); }
         .is-flipped { transform: rotateY(180deg); }
+        .card-back .overflow-y-auto { overscroll-behavior-y: contain; }
         .cold-start-orbit {
             animation: keepup-orbit 1.8s linear infinite;
         }
@@ -963,14 +964,6 @@
             return window.KeepUpDashboard.read("category", "all").trim().toLowerCase() || "all";
         }
 
-        function getOpenDetails() {
-            return [];
-        }
-
-        function setOpenDetails(ids) {}
-
-        function clearOpenDetails() {}
-
         window.__keepupDetailCache = window.__keepupDetailCache || new Map();
         window.__keepupDetailPromises = window.__keepupDetailPromises || new Map();
         window.__keepupDetailControllers = window.__keepupDetailControllers || new Map();
@@ -1101,14 +1094,16 @@
             try {
                 const html = await loadMonitorDetailHtml(monitorId, Boolean(cached && Date.now() - cached.loadedAt >= 60000), true);
                 if (content && (!cached || html !== cached.html)) {
+                    const scrollTop = content.scrollTop;
                     content.innerHTML = html;
+                    content.scrollTop = scrollTop;
                     // Charts are optional. A charting error must never hide the loaded detail data.
                     renderCharts(content).catch((error) => {
                         console.warn("Detail chart skipped", error);
                     });
                 }
             } catch (error) {
-                if (content) {
+                if (content && !cached) {
                     content.innerHTML = `
                         <div class="rounded-2xl border border-rose-400/20 bg-rose-500/10 p-4 text-sm text-rose-100">
                             Detaildaten konnten nicht geladen werden. Karte bitte schließen und erneut öffnen.
@@ -1123,25 +1118,6 @@
             if (event.button !== undefined && event.button !== 0) return;
             if (event.target.closest("button, a, input, select, textarea, label, form")) return;
             await openMonitorDetails(monitorId);
-        }
-
-        function normalizeAllCardsView() {
-            if (getSortOrder() !== "all") return;
-            const query = getSearchQuery();
-            const filter = getStatusFilter();
-            const category = getCategoryFilter();
-            if (query || filter !== "all" || category !== "all") return;
-
-            clearOpenDetails();
-            document.querySelectorAll(".monitor-card").forEach((card) => {
-                card.classList.remove("is-hidden");
-            });
-
-            document.querySelectorAll("#monitor-cards-shell .monitor-card-grid").forEach((grid) => {
-                const cards = [...grid.querySelectorAll(".monitor-card")];
-                cards.sort((a, b) => compareMonitorCards(a, b, "all"));
-                cards.forEach((card) => grid.appendChild(card));
-            });
         }
 
         function setStatusFilter(filter) {
@@ -1306,7 +1282,16 @@
                 const visibleCards = cards.filter((card) => !card.classList.contains("is-hidden"));
                 const hiddenCards = cards.filter((card) => card.classList.contains("is-hidden"));
                 visibleCards.sort((a, b) => compareMonitorCards(a, b, order));
-                [...visibleCards, ...hiddenCards].forEach((card) => grid.appendChild(card));
+                // Reparenting a scrolled card interrupts touch scrolling and resets its position.
+                const keepConnected = grid.querySelector(".is-flipped");
+                [...visibleCards, ...hiddenCards].forEach((card, index) => {
+                    if (keepConnected) {
+                        card.style.order = index;
+                    } else {
+                        card.style.removeProperty("order");
+                        grid.appendChild(card);
+                    }
+                });
             });
         }
 
@@ -1337,7 +1322,6 @@
             document.body.classList.toggle("has-empty-monitor-filter", showEmptyFilterState);
             renderActiveDashboardFilters();
             sortMonitorCards();
-            normalizeAllCardsView();
             dismissColdStartHint();
         }
 
@@ -1351,8 +1335,6 @@
             const monitorId = id.replace("card-inner-", "");
             await openMonitorDetails(monitorId);
         }
-
-        function restoreOpenDetails() {}
 
         function fillParentOptions(form, selected = "", selfId = "", options = null) {
             const select = form.elements.parent_id;
@@ -1849,7 +1831,6 @@
             }
             syncDashboardSummaryFromCards();
             applyMonitorFilters();
-            restoreOpenDetails();
             bindMonitorCreateForms();
             bindMonitorEditForms();
             bindMonitorToggleForms();
@@ -1857,11 +1838,6 @@
             bindMonitorRunForms();
             prefetchMonitorDetails();
             refreshFocusMode();
-        }
-
-        function afterDashboardTopUpdated() {
-            syncDashboardSummaryFromCards();
-            applyMonitorFilters();
         }
 
         function isTransientNetworkError(error) {
@@ -1919,6 +1895,33 @@
             return element instanceof HTMLElement && element.id === expectedId ? element : null;
         }
 
+        function updateMonitorCards(snapshot) {
+            const shell = document.getElementById("monitor-cards-shell");
+            const grid = shell?.querySelector(".monitor-card-grid");
+            const incoming = snapshot.querySelectorAll(".monitor-card-grid > .monitor-card");
+            if (!grid?.querySelector(".is-flipped") || !incoming.length) {
+                shell?.replaceWith(snapshot);
+                return;
+            }
+
+            // Keep the open backs, including charts and in-flight detail requests, mounted.
+            const existing = new Map([...grid.children].map(card => [card.dataset.monitorId, card]));
+            for (const next of incoming) {
+                const id = next.dataset.monitorId;
+                const current = existing.get(id);
+                existing.delete(id);
+                if (!current) {
+                    grid.appendChild(next);
+                } else if (current.querySelector(".is-flipped")) {
+                    Object.assign(current.dataset, next.dataset);
+                    current.querySelector(".card-front").replaceWith(next.querySelector(".card-front"));
+                } else {
+                    current.replaceWith(next);
+                }
+            }
+            for (const removed of existing.values()) removed.remove();
+        }
+
         async function refreshDashboardSnapshot(options = {}) {
             if (!options.force && isEditPanelOpen()) {
                 window.__keepupCardsRefreshSkippedWhileEditing = true;
@@ -1940,29 +1943,13 @@
                 const cards = parseSnapshotElement(payload.cards_html, "monitor-cards-shell");
                 if (!top || !cards) return false;
                 const previous = captureConfirmedStatuses();
-                const flippedIds = [...document.querySelectorAll(".preserve-3d.is-flipped")]
-                    .map((el) => el.id.replace("card-inner-", ""))
-                    .filter(Boolean);
                 const nextFilter = top.querySelector("#active-dashboard-filters");
                 document.getElementById("active-dashboard-filters")?.remove();
                 if (nextFilter) document.body.appendChild(nextFilter);
                 document.getElementById("dashboard-top-shell")?.replaceWith(top);
-                document.getElementById("monitor-cards-shell")?.replaceWith(cards);
+                updateMonitorCards(cards);
                 window.__keepupSnapshotVersion = version;
-                afterDashboardTopUpdated();
                 afterMonitorCardsUpdated();
-                flippedIds.forEach((id) => {
-                    const inner = document.getElementById(`card-inner-${id}`);
-                    if (inner) {
-                        inner.classList.add("is-flipped");
-                        const content = document.getElementById(`card-back-content-${id}`);
-                        const cached = window.__keepupDetailCache?.get(String(id));
-                        if (content && cached) {
-                            content.innerHTML = cached.html;
-                            renderCharts(content).catch(() => {});
-                        }
-                    }
-                });
                 announceStatusChanges(previous);
                 syncDashboardSoundButton();
                 return true;
@@ -2547,6 +2534,8 @@
             const threshold = 65;
 
             window.addEventListener("touchstart", (e) => {
+                isPulling = false;
+                if (e.target instanceof Element && e.target.closest(".card-back")) return;
                 if (window.scrollY > 5 || isRefreshing) return;
                 if (document.querySelector(".monitor-modal:not(.hidden)")) return;
                 startY = e.touches[0].clientY;
@@ -2618,11 +2607,9 @@
         window.setTimeout(dismissToast, 4200);
         syncMonitorTypeFields("new");
         setCategoryFormValue("new", "");
-        clearOpenDetails();
         dismissColdStartHint();
         syncDashboardSummaryFromCards();
         applyMonitorFilters();
-        restoreOpenDetails();
         bindMonitorCreateForms();
         bindMonitorEditForms();
         bindMonitorToggleForms();

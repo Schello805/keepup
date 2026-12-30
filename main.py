@@ -1191,6 +1191,7 @@ def _humanize_commit_subject(subject: str) -> str:
     normalized = subject.strip().rstrip(".")
     lower = normalized.lower()
     translations = (
+        ("preserve open monitor cards during live updates", "Geöffnete Karten bleiben bei Live-Updates auf der Rückseite und behalten ihre Scrollposition."),
         ("restore dashboard check history bars after updates", "Die farbigen Balken der letzten Checks bleiben auch nach einem Update sichtbar."),
         ("compact dashboard cards while keeping rows aligned", "Kompaktere Monitorkarten zeigen Antwortzeit und Verfügbarkeit nebeneinander und nutzen die volle Breite für den Verlauf."),
         ("prioritize dns names for new device suggestions", "KeepUp fragt die DNS-Namen neuer Geräte zuerst ab und zeigt auch später eintreffende Namen in den Vorschlägen an."),
