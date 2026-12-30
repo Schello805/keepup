@@ -20,8 +20,11 @@
                     <p data-device-status role="status" class="text-xs text-slate-400"></p>
                     <div data-device-list class="grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2"></div>
                     <template>
-                        <button type="button" class="min-w-0 rounded-lg bg-white/5 px-3 py-1.5 text-left hover:bg-sky-500/20 focus-visible:ring-2 focus-visible:ring-sky-300">
-                            <span class="block truncate text-sm font-medium text-sky-100"></span>
+                        <button type="button" class="min-w-0 rounded-lg bg-white/5 px-3 py-1.5 text-left hover:bg-sky-500/20 focus-visible:ring-2 focus-visible:ring-sky-300 data-[monitored=true]:bg-emerald-500/15 data-[monitored=true]:hover:bg-emerald-500/25">
+                            <span class="flex items-center gap-2">
+                                <span data-device-name class="truncate text-sm font-medium text-sky-100"></span>
+                                <span data-monitor-badge hidden class="ml-auto shrink-0 text-xs font-medium text-emerald-300"><span aria-hidden="true">✓</span> Monitor</span>
+                            </span>
                             <span class="block truncate text-xs text-slate-300"></span>
                         </button>
                     </template>
@@ -1425,7 +1428,10 @@
                         const addresses = [...new Set([device.dns_name, device.host].filter(Boolean))];
                         const label = name || addresses.shift();
                         button.title = [name, device.dns_name, device.host].filter(Boolean).join(" · ");
-                        button.firstElementChild.textContent = label;
+                        const monitored = device.names.length > 0;
+                        button.dataset.monitored = String(monitored);
+                        button.querySelector("[data-monitor-badge]").hidden = !monitored;
+                        button.querySelector("[data-device-name]").textContent = label;
                         button.lastElementChild.textContent = addresses.filter(value => value !== label).join(" · ") || (name ? "Bekannter Monitor" : "Lokales Gerät");
                     }
                     pending = data.pending;
